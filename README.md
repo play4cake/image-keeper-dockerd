@@ -133,6 +133,16 @@ The installer builds the image (the tests run inside the build), starts the two 
 
 Keep the folder: the compose project runs from it.
 
+**Ready image.** Each release is also published to the GitHub Container Registry: `ghcr.io/play4cake/image-keeper-dockerd:<version>` (and `:latest`). No login is needed. The installer still builds its own copy from the source; to run the ready image with the same `compose.yaml` instead:
+
+```sh
+export IK_IMAGE=ghcr.io/play4cake/image-keeper-dockerd IK_TAG=1.0.0
+sudo -E HOSTNAME=$(uname -n) docker compose -p image-keeper-dockerd pull
+sudo -E HOSTNAME=$(uname -n) docker compose -p image-keeper-dockerd up -d --no-build
+```
+
+Then install the host script and the timer as in [Other ways to run it](#en-other).
+
 Telegram is optional. If you already use [container-notify](https://github.com/play4cake/container-notify), the bot is taken from `/etc/container-notify.env`. Otherwise:
 
 ```sh
@@ -356,6 +366,16 @@ sudo COMPOSE_ROOT=/srv ./install.sh       # ... или в /srv
 Установщик собирает образ (при сборке идут тесты), запускает два контейнера как compose-проект `image-keeper-dockerd` и ждёт, пока они станут healthy, ставит скрипт в `/usr/local/sbin/` и включает `image-keeper-dockerd-restore.timer`. Другие контейнеры не трогает. Первые копии появятся в течение минуты: `docker logs -f image-keeper-dockerd`.
 
 Папку не удаляйте: compose-проект запущен из неё.
+
+**Готовый образ.** Каждый релиз публикуется и в GitHub Container Registry: `ghcr.io/play4cake/image-keeper-dockerd:<версия>` (и `:latest`). Входить в реестр не нужно. Установщик по-прежнему собирает образ сам из исходников; запустить готовый образ тем же `compose.yaml`:
+
+```sh
+export IK_IMAGE=ghcr.io/play4cake/image-keeper-dockerd IK_TAG=1.0.0
+sudo -E HOSTNAME=$(uname -n) docker compose -p image-keeper-dockerd pull
+sudo -E HOSTNAME=$(uname -n) docker compose -p image-keeper-dockerd up -d --no-build
+```
+
+Затем поставьте скрипт на хосте и таймер, как в разделе [Другие способы запуска](#ru-other).
 
 Telegram не обязателен. Если уже стоит [container-notify](https://github.com/play4cake/container-notify), бот берётся из `/etc/container-notify.env`. Иначе:
 

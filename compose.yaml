@@ -10,7 +10,8 @@ x-common: &common
   build:
     context: .
     dockerfile: Containerfile
-  image: image-keeper-dockerd:${IK_TAG:-local}
+  # IK_IMAGE=ghcr.io/play4cake/image-keeper-dockerd IK_TAG=<version>: the ready image of a release (README)
+  image: ${IK_IMAGE:-image-keeper-dockerd}:${IK_TAG:-local}
   restart: unless-stopped
   read_only: true
   cap_drop: [ALL]

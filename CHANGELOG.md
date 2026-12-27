@@ -24,5 +24,7 @@ instead of Podman Quadlet.
   timer; `--uninstall`), an example unit `docker-compose@.service` for a compose project.
 - Telegram messages (♻️ loaded from the copy, ❌ missing, ⚠️ problems of the service, ✅ fixed), shared
   settings with container-notify, `/health` and Prometheus `/metrics` on port 9890 (not published).
+- The image of each release is published to `ghcr.io/play4cake/image-keeper-dockerd` (`.github/workflows/image.yml`:
+  the tests run in the build, its own layers are checked for secrets); `compose.yaml` takes it with `IK_IMAGE`.
 - CI: ShellCheck, unit tests, the host script against a fake docker, `systemd-analyze verify`,
   `docker compose config`, a secrets audit, and the whole chain on real Docker with `install.sh`.
