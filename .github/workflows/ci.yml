@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tools
+        run: command -v zstd || (sudo apt-get update -qq && sudo apt-get install -y zstd)
+      - name: ShellCheck
+        run: shellcheck host/image-keeper-dockerd install.sh tests/*.sh tools/*.sh
+      - name: The service against a fake Docker API and a fake Bot API
+        run: python3 -W error::ResourceWarning -m unittest discover -s tests -v
+      - name: The host script against a fake docker
+        run: bash tests/hook.sh
+      - name: systemd units
+        run: |
+          sed 's#/usr/local/sbin/image-keeper-dockerd#/usr/bin/true#' deploy/systemd/image-keeper-dockerd-restore.service \
+            > /tmp/image-keeper-dockerd-restore.service
+          cp deploy/systemd/image-keeper-dockerd-restore.timer /tmp/
+          systemd-analyze verify /tmp/image-keeper-dockerd-restore.service /tmp/image-keeper-dockerd-restore.timer
+      - name: compose.yaml
+        run: docker compose config -q
+      - name: Secrets audit
+        run: bash tools/audit.sh
+
+  real-docker:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tools
+        run: command -v zstd || (sudo apt-get update -qq && sudo apt-get install -y zstd)
+      - name: install.sh, a copy, the restore timer and ensure --compose on the real Docker
+        run: sudo bash tests/real-docker.sh

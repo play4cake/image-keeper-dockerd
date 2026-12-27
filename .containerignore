@@ -1,0 +1,12 @@
+# not needed in the image
+.git
+.github
+deploy
+host
+tools
+install.sh
+compose.yaml
+*.md
+*.env
+!*.env.example
+**/__pycache__

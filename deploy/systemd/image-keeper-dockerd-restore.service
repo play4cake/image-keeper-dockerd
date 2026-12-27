@@ -1,0 +1,14 @@
+# image-keeper-dockerd: loads every lost image that has a copy (install.sh puts it into /etc/systemd/system/).
+# Started by image-keeper-dockerd-restore.timer at boot and every minute; quiet when nothing is missing.
+[Unit]
+Description=image-keeper-dockerd: load lost Docker images back from their copies
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/image-keeper-dockerd ensure --all
+# a big image can take a while to load
+TimeoutStartSec=15min
+Nice=10
+IOSchedulingClass=idle

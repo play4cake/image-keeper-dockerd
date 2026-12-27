@@ -1,0 +1,386 @@
+#!/usr/bin/env bash
+# image-keeper-dockerd (host script): loads lost local Docker images back from their copies.
+# The copies are saved by the image-keeper-dockerd container; this script only reads them.
+#
+#   image-keeper-dockerd ensure --all              every image that has a copy and is gone -> load it
+#   image-keeper-dockerd ensure <image>...         only these images (for ExecStartPre= of your units)
+#   image-keeper-dockerd ensure --compose <dir>    the images named in the compose files of <dir>
+#   image-keeper-dockerd status                    the copies and their images (exit 1 if one is behind)
+#   image-keeper-dockerd test                      send a test message to Telegram
+#   image-keeper-dockerd version
+#
+# image-keeper-dockerd-restore.timer runs "ensure --all" at boot and every minute, so a lost image is
+# back within a minute even when the container is down; it also brings back the image of the container.
+# Settings: /etc/container-notify.env (if it exists: one bot for both), then /etc/image-keeper-dockerd.env
+# on top of it - the same two files the container reads. IMAGE_KEEPER_ENV=<file>: only that file.
+# Logs: journalctl -t image-keeper-dockerd
+set -uo pipefail
+# bash 5.2+: otherwise "&" in ${x//a/b} means "the matched text" and html() turns "<" into "<lt;"
+# (Telegram then refuses the whole message).
+shopt -u patsub_replacement 2>/dev/null || true
+
+VERSION=1.0.0
+NAME=image-keeper-dockerd
+SHARED_ENV=/etc/container-notify.env
+ENV_FILE="${IMAGE_KEEPER_ENV:-/etc/image-keeper-dockerd.env}"
+
+# Settings come only from the settings files, never from the environment of the unit that starts.
+SETTINGS=(TG_BOT_TOKEN TG_CHAT_ID TG_THREAD_ID TG_API_URL HOST_LABEL UI_LANG KEEP_REGEX ALERT_REPEAT_HOURS
+          LOCK_WAIT KEEP_DIR STATE_DIR LOCK_FILE)
+unset "${SETTINGS[@]}"
+
+now() { printf '%(%s)T' -1; }
+
+# Under systemd stdout already goes to the journal, so there it is logger only. In a terminal: also stderr.
+log() {
+  if command -v logger >/dev/null 2>&1; then
+    logger -t "$NAME" -- "$*" 2>/dev/null || true
+    [[ -n "${JOURNAL_STREAM:-}" ]] && return 0
+  fi
+  printf '%s\n' "$*" >&2
+}
+
+# A settings file holds plain KEY=value lines, the same that docker --env-file reads: nothing in it
+# is run, and only the keys above are taken. One pair of quotes around a value is dropped. The file
+# holds the bot token, so it must belong to root (or to the user who runs the script) and nobody
+# else may write to it.
+SETTINGS_FILES=
+load_settings() {   # load_settings <file>
+  local f="$1" owner mode line key value
+  [[ -e "$f" ]] || return 0
+  [[ -f "$f" && -r "$f" ]] || { log "can't read $f: its settings are ignored"; return 0; }
+  read -r owner mode < <(stat -Lc '%u %a' "$f")
+  [[ "$mode" =~ ^[0-7]+$ ]] || { log "can't check the owner of $f: its settings are ignored"; return 0; }
+  if [[ "$owner" != 0 && "$owner" != "$EUID" ]] || (( 8#$mode & 8#022 )); then
+    log "$f is ignored: it must belong to root and must not be writable by group or others"
+    return 0
+  fi
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ "$line" =~ ^[[:space:]]*(export[[:space:]]+)?([A-Z_][A-Z0-9_]*)=(.*)$ ]] || continue
+    key="${BASH_REMATCH[2]}" value="${BASH_REMATCH[3]%$'\r'}"
+    [[ " ${SETTINGS[*]} " == *" $key "* ]] || continue
+    value="${value#"${value%%[![:space:]]*}"}"; value="${value%"${value##*[![:space:]]}"}"
+    if [[ "$value" =~ ^\"(.*)\"$ || "$value" =~ ^\'(.*)\'$ ]]; then value="${BASH_REMATCH[1]}"; fi
+    printf -v "$key" '%s' "$value"
+  done < "$f"
+  SETTINGS_FILES+="${SETTINGS_FILES:+ + }$f"
+}
+if [[ -n "${IMAGE_KEEPER_ENV:-}" ]]; then
+  load_settings "$IMAGE_KEEPER_ENV"
+else
+  load_settings "$SHARED_ENV"
+  load_settings "$ENV_FILE"
+fi
+
+KEEP_DIR="${KEEP_DIR:-/var/lib/image-keeper-dockerd}"
+STATE_DIR="${STATE_DIR:-/run/image-keeper-dockerd}"
+KEEP_REGEX="${KEEP_REGEX:-^localhost/}"
+ALERT_REPEAT_HOURS="${ALERT_REPEAT_HOURS:-24}"
+LOCK_WAIT="${LOCK_WAIT:-80}"
+LOCK_FILE="${LOCK_FILE:-/run/image-keeper-dockerd.lock}"
+HOST_LABEL="${HOST_LABEL:-$(uname -n)}"
+UI_LANG="${UI_LANG:-en}"
+TG_API_URL="${TG_API_URL:-https://api.telegram.org}"
+
+num() {   # num <variable> <default>: a whole number or the default
+  [[ "${!1}" =~ ^[0-9]+$ ]] && return 0
+  log "$1 must be a whole number, using $2"
+  printf -v "$1" '%s' "$2"
+}
+num ALERT_REPEAT_HOURS 24
+num LOCK_WAIT 80
+
+t()    { if [[ "$UI_LANG" == ru ]]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }   # EN RU
+html() { local s="${1//&/&amp;}"; s="${s//</&lt;}"; printf '%s' "${s//>/&gt;}"; }
+
+# ---------------------------------------------------------------------------
+# Telegram: optional. Without TG_BOT_TOKEN and TG_CHAT_ID nothing is sent.
+# ---------------------------------------------------------------------------
+tg_ready() { [[ -n "${TG_BOT_TOKEN:-}" && -n "${TG_CHAT_ID:-}" ]]; }
+
+# tg_post <loud 0|1> <html>: one try, at most 10 s (at boot the network may not be up yet).
+# The token goes to curl through stdin, so it is not in the process list.
+tg_post() {
+  local silent=true http
+  [[ "$1" == 1 ]] && silent=false
+  http=$(printf 'url = "%s/bot%s/sendMessage"\n' "$TG_API_URL" "$TG_BOT_TOKEN" |
+    curl -sS -K - --max-time 10 -o /dev/null -w '%{http_code}' \
+      --data-urlencode "chat_id=${TG_CHAT_ID}" \
+      ${TG_THREAD_ID:+--data-urlencode "message_thread_id=${TG_THREAD_ID}"} \
+      --data-urlencode "text=$2" \
+      -d "parse_mode=HTML" -d "disable_notification=${silent}" -d "disable_web_page_preview=true" 2>/dev/null)
+  [[ "$http" == 200 ]]
+}
+
+footer() { printf '<i>%s</i>' "$(html "🖥 ${HOST_LABEL} · $NAME")"; }
+
+# notify <loud 0|1> <text>: if Telegram can't be reached now (at boot, for example), the message
+# waits in the outbox; the container sends it on its next pass.
+notify() {
+  tg_ready || return 0
+  local text
+  text="$(html "$2")"$'\n'"$(footer)"
+  tg_post "$1" "$text" && return 0
+  queue "$1" "$text"$'\n'"<i>⏳ $(t "sent late, it happened at" "отправлено позже, событие в") $(date '+%F %H:%M')</i>"
+}
+
+# The outbox is in the copies folder, which the container can write to as well. So the file is
+# written from inside that folder (cd -P, then a check of where we really are) and never over an
+# existing name: a link put there can't send it anywhere else.
+queue() {   # queue <loud 0|1> <html>
+  local name rc
+  name="$(date +%s%N)-$$.msg"
+  (
+    set -C
+    keep=$(cd -P -- "$KEEP_DIR" 2>/dev/null && pwd) || exit 1
+    [[ -d "$KEEP_DIR/.outbox" ]] || mkdir -m 700 -- "$KEEP_DIR/.outbox" 2>/dev/null
+    { cd -P -- "$KEEP_DIR/.outbox" && [[ "$PWD" == "$keep/.outbox" ]]; } 2>/dev/null || exit 1
+    (( $(find . -maxdepth 1 -name '*.msg' | wc -l) < 50 )) || exit 2
+    printf '%s\n%s' "$1" "$2" > "./$name"
+  ) 2>/dev/null
+  rc=$?
+  case $rc in
+    0) log "Telegram can't be reached: the message waits in $KEEP_DIR/.outbox" ;;
+    2) log "Telegram can't be reached and the outbox is full: message dropped" ;;
+    *) log "Telegram can't be reached and $KEEP_DIR/.outbox is not a plain folder: message dropped" ;;
+  esac
+}
+
+# Alerts: a loud message once, then again every ALERT_REPEAT_HOURS while it is still true
+# (0 = never again), and one quiet message when it is over. State: $STATE_DIR/<key>, a folder only
+# root can write to (/run: it starts empty after a reboot, so a load that still fails is told again).
+raise() {   # raise <key> <text>
+  local f="$STATE_DIR/$1" last=0
+  if [[ -f "$f" ]]; then
+    last=$(<"$f"); [[ "$last" =~ ^[0-9]+$ ]] || last=0
+    (( ALERT_REPEAT_HOURS > 0 && $(now) - last >= ALERT_REPEAT_HOURS * 3600 )) || return 0
+  fi
+  [[ -d "$STATE_DIR" ]] || mkdir -m 700 -- "$STATE_DIR" 2>/dev/null || true
+  now > "$f" 2>/dev/null || true
+  notify 1 "$2"
+}
+
+resolve() {   # resolve <key> <text>
+  local f="$STATE_DIR/$1"
+  [[ -f "$f" ]] || return 0
+  rm -f -- "$f"
+  notify 0 "$2"
+}
+
+# ---------------------------------------------------------------------------
+# Names, images and copies
+# ---------------------------------------------------------------------------
+NAME_RE='^[A-Za-z0-9][A-Za-z0-9._/:-]*$'
+
+# The tag Docker lists: no tag means :latest, docker.io/library/ and docker.io/ are dropped.
+# localhost/web -> localhost/web:latest, docker.io/library/app:2 -> app:2
+lookup_name() {
+  local n="$1" p
+  for p in docker.io/library/ index.docker.io/library/ docker.io/ index.docker.io/; do
+    if [[ "$n" == "$p"* ]]; then n="${n#"$p"}"; break; fi
+  done
+  if [[ "${n##*/}" == *:* ]]; then printf '%s' "$n"; else printf '%s:latest' "$n"; fi
+}
+
+# The full reference containerd writes into index.json: app:2 -> docker.io/library/app:2,
+# me/app:2 -> docker.io/me/app:2, localhost/app:2 and registry.example.org/app:2 stay as they are.
+full_ref() {
+  local n="$1" first="${1%%/*}"
+  if [[ "$n" != */* ]]; then printf 'docker.io/library/%s' "$n"
+  elif [[ "$first" != *.* && "$first" != *:* && "$first" != localhost ]]; then printf 'docker.io/%s' "$n"
+  else printf '%s' "$n"; fi
+}
+
+# localhost/web:1.2 -> $KEEP_DIR/localhost_web_1.2 (+ .tar.zst, + .name, + .id), as the container writes it
+copy_base() { local s="${1//\//_}"; printf '%s/%s' "$KEEP_DIR" "${s//:/_}"; }
+
+# keep_this <image>: a local image we look after; not name@sha256:..., which has no tag to load it back under.
+keep_this() {
+  [[ -n "$1" && "$1" != *@* && "$1" != *'$'* && "$1" =~ $NAME_RE && "$1" =~ $KEEP_REGEX ]]
+}
+
+present() { docker image inspect --format '{{.Id}}' "$1" >/dev/null 2>&1; }
+
+lock() {   # lock <seconds to wait>
+  { exec 9>"$LOCK_FILE"; } 2>/dev/null || { log "can't open the lock file $LOCK_FILE"; return 1; }
+  flock -w "$1" 9
+}
+
+# archive_ok <archive.tar> <name>: the archive holds exactly one image, under this one name, in the form
+# docker save writes (OCI layout with manifest.json, Docker 25 and later, or the older form). Nothing in
+# it may name another image: docker load would tag every name it finds, in manifest.json, index.json
+# or repositories. Only ASCII is taken, so no key can be spelled in another way.
+archive_ok() {
+  local tar="$1" want="$2" ref tag list m idx repos q='"([^"\\]*)"' h='[0-9a-f]{64}' layer re LC_ALL=C
+  ref=$(full_ref "$want"); tag="${want##*:}"
+  list=$(tar -tf "$tar" 2>/dev/null) || return 1
+  # every entry must be one docker save writes
+  re="^(\./)?(blobs/|blobs/sha256/|blobs/sha256/$h|index\.json|manifest\.json|oci-layout|repositories|$h\.json|$h/|$h/(layer\.tar|VERSION|json))$"
+  while IFS= read -r m; do [[ "$m" =~ $re ]] || return 1; done <<<"$list"
+  [[ "$(grep -cxE '(\./)?manifest\.json' <<<"$list")" == 1 ]] || return 1
+  for m in index.json repositories oci-layout; do      # a second entry with the same name would win in tar
+    (( $(grep -cxE "(\./)?${m//./\\.}" <<<"$list") <= 1 )) || return 1
+  done
+
+  m=$(tar -xOf "$tar" "$(grep -xE '(\./)?manifest\.json' <<<"$list")" 2>/dev/null | tr -d ' \t\r\n') || return 1
+  [[ -n "$m" && "$m" != *[![:print:]]* ]] || return 1
+  layer="\"(blobs/sha256/$h|$h(/layer)?\.tar)\""
+  re="^\[\{\"Config\":\"(blobs/sha256/$h|$h\.json)\",\"RepoTags\":\[$q\],\"Layers\":\[($layer(,$layer)*)?\]\}\]$"
+  [[ "$m" =~ $re ]] || return 1
+  [[ "${BASH_REMATCH[2]}" == "$want" ]] || return 1
+
+  if grep -qxE '(\./)?index\.json' <<<"$list"; then
+    idx=$(tar -xOf "$tar" "$(grep -xE '(\./)?index\.json' <<<"$list" | head -1)" 2>/dev/null | tr -d ' \t\r\n') || return 1
+    [[ -n "$idx" && "$idx" != *[![:print:]]* && "$idx" != *'\'* ]] || return 1    # no \u escapes in keys
+    # one manifest, and every name-like annotation names this image
+    [[ "$(grep -o '"digest":' <<<"$idx" | wc -l)" == 1 ]] || return 1
+    while IFS= read -r m; do
+      [[ -n "$m" ]] || continue
+      case "$m" in
+        "\"io.containerd.image.name\":\"$ref\"") ;;
+        "\"org.opencontainers.image.ref.name\":\"$tag\"") ;;
+        "\"org.opencontainers.image.ref.name\":\"$ref\"") ;;
+        *) return 1 ;;
+      esac
+    done < <(grep -oE '"[^"]*([Nn][Aa][Mm][Ee]|[Rr][Ee][Ff])[^"]*":"[^"]*"' <<<"$idx")
+  fi
+
+  if grep -qxE '(\./)?repositories' <<<"$list"; then
+    repos=$(tar -xOf "$tar" "$(grep -xE '(\./)?repositories' <<<"$list" | head -1)" 2>/dev/null | tr -d ' \t\r\n') || return 1
+    re="^\{$q:\{$q:\"$h\"\}\}$"
+    [[ "$repos" =~ $re && "${BASH_REMATCH[1]}:${BASH_REMATCH[2]}" == "$want" ]] || return 1
+  fi
+  return 0
+}
+
+# load_copy <copy.tar.zst> <name>: the copies folder can be written by the container too, so a copy
+# is not loaded as it is: it is unpacked into a folder only root can open, and loaded only if it
+# holds exactly the image that is asked for.
+load_copy() {
+  local copy="$1" want="$2" tmp rc=1
+  [[ -f "$copy" && ! -L "$copy" ]] || return 1
+  tmp=$(mktemp -d "${TMPDIR:-/var/tmp}/$NAME.XXXXXX") || return 1
+  if zstd -dcq -- "$copy" > "$tmp/image.tar" 2>/dev/null; then
+    if archive_ok "$tmp/image.tar" "$want"; then
+      docker load -q -i "$tmp/image.tar" >/dev/null 2>&1 && rc=0
+    else
+      log "ERROR the copy $copy is not an archive of exactly $want: not loaded"
+    fi
+  fi
+  rm -rf -- "$tmp"
+  return $rc
+}
+
+# ensure_one <image> <quiet 0|1>: 0 = there or loaded, 1 = gone and could not be loaded
+ensure_one() {
+  local img want b when key
+  img="$1"
+  keep_this "$img" || return 0
+  want=$(lookup_name "$img")
+  key="load-$(basename "$(copy_base "$want")")"
+  if present "$want"; then
+    resolve "$key" "$(t "✅ $want is there again." "✅ $want снова на месте.")"
+    return 0
+  fi
+  b=$(copy_base "$want")
+  if [[ ! -f "$b.tar.zst" ]]; then
+    (( $2 )) && return 0      # --all: only images that have a copy
+    log "ERROR no image $want and no copy of it"
+    raise "$key" "$(t "❌ $want is missing and there is no copy. Rebuild the image." \
+                      "❌ $want нет, и копии нет. Пересоберите образ.")"
+    return 1
+  fi
+  # Units with the same image wait for each other here. A load counts towards TimeoutStartSec of a
+  # unit that calls this (90 s by default), so the wait is shorter than that; see LOCK_WAIT.
+  lock "$LOCK_WAIT" || true
+  present "$want" && return 0          # loaded by another run meanwhile
+  when=$(date -r "$b.tar.zst" '+%F %H:%M')
+  if load_copy "$b.tar.zst" "$want" && present "$want"; then
+    log "image $want was missing, loaded from the copy of $when"
+    rm -f -- "$STATE_DIR/$key"
+    notify 1 "$(t "♻️ Image $want was missing (docker image prune?). Loaded from the copy of $when." \
+                  "♻️ Образ $want пропал (docker image prune?). Загружен из копии от $when.")"
+    return 0
+  fi
+  log "ERROR the copy $b.tar.zst did not load"
+  raise "$key" "$(t "❌ $want is missing and its copy did not load. Rebuild the image." \
+                    "❌ $want нет, а копия не загрузилась. Пересоберите образ.")"
+  return 1
+}
+
+copy_names() {   # the names of all copies, from the .name files the container writes
+  local f n
+  for f in "$KEEP_DIR"/*.name; do
+    [[ -f "$f" && ! -L "$f" ]] || continue
+    n=$(timeout 2 head -c 300 -- "$f" 2>/dev/null | head -n1 | tr -d '\r')
+    [[ "$n" =~ $NAME_RE ]] && printf '%s\n' "$n"
+  done
+}
+
+compose_images() {   # compose_images <dir>: "image:" values of the compose files there (no ${variables})
+  local f
+  find "$1" -maxdepth 3 \( -name '.*' -o -name node_modules \) -prune -o -type f \
+    -regextype posix-extended -regex '.*/(docker-)?compose([.-][A-Za-z0-9_.-]+)?\.ya?ml' -print 2>/dev/null |
+  while IFS= read -r f; do
+    sed -nE "s/^[[:space:]]*image[[:space:]]*:[[:space:]]*[\"']?([^\"'[:space:]#]+).*/\\1/p" "$f" 2>/dev/null
+  done | grep -v '\$' | sort -u
+}
+
+cmd_ensure() {
+  local bad=0 img
+  case "${1:-}" in
+    --all)
+      while IFS= read -r img; do ensure_one "$img" 1 || bad=1; done < <(copy_names) ;;
+    --compose)
+      [[ -d "${2:-}" ]] || { echo "no folder: ${2:-}" >&2; return 2; }
+      while IFS= read -r img; do ensure_one "$img" 0 || bad=1; done < <(compose_images "$2") ;;
+    *)
+      for img in "$@"; do ensure_one "$img" 0 || bad=1; done ;;
+  esac
+  return $bad
+}
+
+cmd_status() {
+  local img b id cid note have bad=0 n=0 waiting
+  printf '%-48s %-10s %s\n' IMAGE IN-STORAGE COPY
+  while IFS= read -r img; do
+    n=$((n + 1)); b=$(copy_base "$img")
+    id=$(docker image inspect --format '{{.Id}}' "$img" 2>/dev/null) || id=
+    id="${id#sha256:}"
+    if [[ -n "$id" ]]; then have=yes; else have=NO; fi
+    note="$(date -r "$b.tar.zst" '+%F %H:%M' 2>/dev/null), $(du -h "$b.tar.zst" 2>/dev/null | cut -f1)"
+    cid=
+    [[ -f "$b.id" && ! -L "$b.id" ]] && cid=$(timeout 2 head -c 200 -- "$b.id" 2>/dev/null | tr -d '\n')
+    if [[ -n "$id" && "$cid" != "$id" ]]; then note+=" - older than the image, not saved yet"; bad=1; fi
+    [[ -z "$id" ]] && note+=" - will be loaded within a minute (or now: $NAME ensure --all)"
+    printf '%-48s %-10s %s\n' "$img" "$have" "$note"
+  done < <(copy_names | sort -u)
+  (( n )) || echo "no copies in $KEEP_DIR yet: the container saves them (KEEP_REGEX=$KEEP_REGEX)"
+  waiting=$(find "$KEEP_DIR/.outbox" -maxdepth 1 -name '*.msg' 2>/dev/null | wc -l)
+  (( waiting )) && echo "Telegram: $waiting message(s) wait to be sent"
+  if tg_ready; then echo "Telegram: on (${SETTINGS_FILES})"; else echo "Telegram: off"; fi
+  return $bad
+}
+
+cmd_test() {
+  tg_ready || { echo "Telegram is not set up: put TG_BOT_TOKEN and TG_CHAT_ID into $ENV_FILE" >&2; return 1; }
+  if tg_post 1 "$(html "$(t "✅ $NAME works, its messages will come here." "✅ $NAME работает, его сообщения будут приходить сюда.")")"$'\n'"$(footer)"; then
+    echo "sent"; return 0
+  fi
+  echo "Telegram did not take the message: check the token, the chat ID and the network" >&2
+  return 1
+}
+
+usage() {
+  sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+  exit "$1"
+}
+
+case "${1:-}" in
+  ensure)  [[ -n "${2:-}" ]] || usage 2; shift; cmd_ensure "$@" ;;
+  status)  cmd_status ;;
+  test)    cmd_test ;;
+  version|--version) echo "$NAME $VERSION" ;;
+  help|-h|--help) usage 0 ;;
+  *)       usage 2 ;;
+esac

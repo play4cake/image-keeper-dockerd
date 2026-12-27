@@ -1,0 +1,85 @@
+# image-keeper-dockerd: the service that saves the copies, and its read-only proxy to the Docker socket.
+#   sudo ./install.sh                     builds the image, installs the host script and the restore timer,
+#                                         then starts this file (the same as the line below)
+#   sudo docker compose up -d --build     only the two containers: copies are saved, but nothing loads
+#                                         them back until you install host/ and deploy/systemd/ (README)
+# Settings: /etc/container-notify.env (if it exists) and /etc/image-keeper-dockerd.env on top of it.
+# COMPOSE_ROOT: the folder with your compose files (read only, 3 levels deep), /opt by default.
+
+x-common: &common
+  build:
+    context: .
+    dockerfile: Containerfile
+  image: image-keeper-dockerd:${IK_TAG:-local}
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true", "label=disable"]
+  logging:
+    driver: json-file
+    options: { max-size: "2m", max-file: "3" }
+
+services:
+  proxy:
+    <<: *common
+    container_name: image-keeper-dockerd-proxy
+    command: ["proxy"]
+    # no network at all: it listens on a unix socket in the volume "proxy", which only the service mounts,
+    # and passes on only GET of /images/json, /containers/json?all=1, /images/<name>/get, /_ping, /version
+    network_mode: none
+    environment:
+      DOCKER_SOCKET: /docker.sock
+      PROXY_SOCKET: /proxy/docker.sock
+    volumes:
+      - /var/run/docker.sock:/docker.sock:ro
+      - proxy:/proxy
+    mem_limit: 64m
+    pids_limit: 32
+    healthcheck:
+      test: ["CMD", "python", "-m", "image_keeper", "proxy-check"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+
+  keeper:
+    <<: *common
+    container_name: image-keeper-dockerd
+    # the host name is the default label in the messages, as in the host script
+    hostname: ${HOSTNAME:-image-keeper-dockerd}
+    env_file:
+      - path: /etc/container-notify.env
+        required: false
+      - path: /etc/image-keeper-dockerd.env
+        required: false
+    environment:
+      DOCKER_API: unix:///proxy/docker.sock
+      KEEP_DIR: /data
+      COMPOSE_DIR: /compose
+      STATUS_PORT: "9890"
+      TZ: ${TZ:-UTC}
+    volumes:
+      - /var/lib/image-keeper-dockerd:/data
+      - ${COMPOSE_ROOT:-/opt}:/compose:ro
+      - proxy:/proxy:ro
+    tmpfs: [/tmp]
+    # /health and /metrics: not published; the host can open them on the container address.
+    # To let a Prometheus on this host scrape it, uncomment:
+    # ports:
+    #   - "127.0.0.1:9890:9890"
+    expose: ["9890"]
+    mem_limit: 192m
+    pids_limit: 64
+    depends_on:
+      proxy: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-m", "image_keeper", "healthcheck"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+
+volumes:
+  proxy:
