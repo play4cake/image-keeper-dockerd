@@ -86,6 +86,7 @@ echo "ok: ensure --compose"
 
 # --- registry images, digests and strange names are left alone
 image nginx:1 4; rmi nginx:1; quiet
+# shellcheck disable=SC2016  # '$(touch x)' must stay literal: the script must not run it
 for i in nginx:1 "localhost/web@sha256:$(hex 5)" 'localhost/bad;name:1' '$(touch x)'; do
   $IK ensure "$i" || fail "ensure must not fail for $i"
 done
