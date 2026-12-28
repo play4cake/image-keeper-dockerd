@@ -136,12 +136,14 @@ Keep the folder: the compose project runs from it.
 **Ready image.** Each release is also published to the GitHub Container Registry: `ghcr.io/play4cake/image-keeper-dockerd:<version>` (and `:latest`). No login is needed. The installer still builds its own copy from the source; to run the ready image with the same `compose.yaml` instead:
 
 ```sh
-export IK_IMAGE=ghcr.io/play4cake/image-keeper-dockerd IK_TAG=1.0.0
+export IK_IMAGE=ghcr.io/play4cake/image-keeper-dockerd IK_TAG=1.0.1
 sudo -E HOSTNAME=$(uname -n) docker compose -p image-keeper-dockerd pull
 sudo -E HOSTNAME=$(uname -n) docker compose -p image-keeper-dockerd up -d --no-build
 ```
 
 Then install the host script and the timer as in [Other ways to run it](#en-other).
+
+**Signed image.** Since 1.0.1 every published image carries a signed build provenance attestation (SLSA): it proves that the image was built by this repository's release workflow from the tagged commit. To check it, run `gh attestation verify oci://ghcr.io/play4cake/image-keeper-dockerd:1.0.1 --repo play4cake/image-keeper-dockerd` (GitHub CLI; the image digest is checked against the attestation).
 
 Telegram is optional. If you already use [container-notify](https://github.com/play4cake/container-notify), the bot is taken from `/etc/container-notify.env`. Otherwise:
 
@@ -370,12 +372,14 @@ sudo COMPOSE_ROOT=/srv ./install.sh       # ... или в /srv
 **Готовый образ.** Каждый релиз публикуется и в GitHub Container Registry: `ghcr.io/play4cake/image-keeper-dockerd:<версия>` (и `:latest`). Входить в реестр не нужно. Установщик по-прежнему собирает образ сам из исходников; запустить готовый образ тем же `compose.yaml`:
 
 ```sh
-export IK_IMAGE=ghcr.io/play4cake/image-keeper-dockerd IK_TAG=1.0.0
+export IK_IMAGE=ghcr.io/play4cake/image-keeper-dockerd IK_TAG=1.0.1
 sudo -E HOSTNAME=$(uname -n) docker compose -p image-keeper-dockerd pull
 sudo -E HOSTNAME=$(uname -n) docker compose -p image-keeper-dockerd up -d --no-build
 ```
 
 Затем поставьте скрипт на хосте и таймер, как в разделе [Другие способы запуска](#ru-other).
+
+**Подпись образа.** Начиная с 1.0.1 у каждого опубликованного образа есть подписанная аттестация происхождения сборки (SLSA): она подтверждает, что образ собран процессом релиза этого репозитория из коммита с тегом. Проверка: `gh attestation verify oci://ghcr.io/play4cake/image-keeper-dockerd:1.0.1 --repo play4cake/image-keeper-dockerd` (GitHub CLI; дайджест образа сверяется с аттестацией).
 
 Telegram не обязателен. Если уже стоит [container-notify](https://github.com/play4cake/container-notify), бот берётся из `/etc/container-notify.env`. Иначе:
 

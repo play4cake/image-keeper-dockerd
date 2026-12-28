@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1 — 2026-12-28
+
+- Published images carry a signed build provenance attestation; the README shows how to check it.
+- Test fix (no change in how the service works).
+
 ## 1.0.0 — 2026-12-27
 
 First public version: [image-keeper](https://github.com/play4cake/image-keeper) 1.0.1 for Docker Engine

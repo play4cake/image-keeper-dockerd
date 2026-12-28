@@ -1,5 +1,5 @@
 # image-keeper-dockerd: copies of the local Docker images your compose files and containers use.
-#   docker build -t image-keeper-dockerd:1.0.0 -f Containerfile .
+#   docker build -t image-keeper-dockerd:1.0.1 -f Containerfile .
 # The tests run during the build: if they fail, there is no image.
 FROM docker.io/library/python:3.13-alpine
 
