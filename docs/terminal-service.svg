@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="556" viewBox="0 0 1000 556">
+  <!-- Terminal: the log of the service, "once" and a part of /metrics (formats of version 1.0.1; images, IDs and sizes are examples) -->
+  <defs>
+    <linearGradient id="bar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2157"/><stop offset="1" stop-color="#1b1640"/></linearGradient>
+    <linearGradient id="tedge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff9a5a"/><stop offset="0.5" stop-color="#9a5be0"/><stop offset="1" stop-color="#4aa8ff"/>
+    </linearGradient>
+    <clipPath id="win"><rect width="1000" height="556" rx="14"/></clipPath>
+  </defs>
+  <g clip-path="url(#win)">
+    <rect width="1000" height="556" fill="#0e0b1f"/>
+  <g font-family="DejaVu Sans Mono, Noto Sans Mono, Menlo, Consolas, monospace" font-size="14" xml:space="preserve">
+    <text x="24" y="70"><tspan fill="#5ee38a" font-weight="bold">$</tspan> <tspan fill="#ffffff">docker logs image-keeper-dockerd</tspan></text>
+    <text x="24" y="90" xml:space="preserve" style="white-space:pre"><tspan fill="#7cc4ff" font-weight="bold">INFO </tspan><tspan fill="#f1eeff">image-keeper-dockerd 1.0.1: copies in /data, compose files in /compose, API unix:///proxy/docker.sock, a pass</tspan></text>
+    <text x="24" y="110" xml:space="preserve" style="white-space:pre"><tspan fill="#f1eeff"> every 60 s, Telegram on</tspan></text>
+    <text x="24" y="130" xml:space="preserve" style="white-space:pre"><tspan fill="#7cc4ff" font-weight="bold">INFO </tspan><tspan fill="#5ee38a">copy saved: </tspan><tspan fill="#ffffff" font-weight="bold">localhost/api:1.4</tspan><tspan fill="#d9d2ff"> (b71c0e52a9d4, 171.5 MB raw, 61.0 MB on disk, 4 s)</tspan></text>
+    <text x="24" y="150" xml:space="preserve" style="white-space:pre"><tspan fill="#7cc4ff" font-weight="bold">INFO </tspan><tspan fill="#5ee38a">copy saved: </tspan><tspan fill="#ffffff" font-weight="bold">localhost/backup-job:latest</tspan><tspan fill="#d9d2ff"> (90ad3f6e1c78, 38.6 MB raw, 12.3 MB on disk, 1 s)</tspan></text>
+    <text x="24" y="170" xml:space="preserve" style="white-space:pre"><tspan fill="#7cc4ff" font-weight="bold">INFO </tspan><tspan fill="#5ee38a">copy saved: </tspan><tspan fill="#ffffff" font-weight="bold">localhost/web:2.1</tspan><tspan fill="#d9d2ff"> (3f9c1a7be204, 148.3 MB raw, 54.2 MB on disk, 3 s)</tspan></text>
+    <text x="24" y="190"><tspan fill="#5ee38a" font-weight="bold">$</tspan> <tspan fill="#ffffff">sudo docker exec image-keeper-dockerd python -m image_keeper once</tspan></text>
+    <text x="24" y="210" xml:space="preserve" style="white-space:pre"><tspan fill="#f1eeff">localhost/api:1.4                                </tspan><tspan fill="#5ee38a">present </tspan><tspan fill="#5ee38a"> up to date</tspan></text>
+    <text x="24" y="230" xml:space="preserve" style="white-space:pre"><tspan fill="#f1eeff">localhost/backup-job:latest                      </tspan><tspan fill="#5ee38a">present </tspan><tspan fill="#5ee38a"> up to date</tspan></text>
+    <text x="24" y="250" xml:space="preserve" style="white-space:pre"><tspan fill="#f1eeff">localhost/web:2.1                                </tspan><tspan fill="#5ee38a">present </tspan><tspan fill="#5ee38a"> up to date</tspan></text>
+    <text x="24" y="270"><tspan fill="#5ee38a" font-weight="bold">$</tspan> <tspan fill="#ffffff">docker exec image-keeper-dockerd wget -qO- 127.0.0.1:9890/metrics | grep -v '#' | head -n 12</tspan></text>
+    <text x="24" y="290" xml:space="preserve" style="white-space:pre"><tspan fill="#f1eeff">image_keeper_info</tspan><tspan fill="#a99be0">{version="</tspan><tspan fill="#7cc4ff">1.0.1</tspan><tspan fill="#a99be0">"}</tspan><tspan fill="#ffe08a" font-weight="bold"> 1</tspan></text>
+    <text x="24" y="310" xml:space="preserve" style="white-space:pre"><tspan fill="#f1eeff">image_keeper_up</tspan><tspan fill="#5ee38a" font-weight="bold"> 1</tspan></text>
+    <text x="24" y="330" xml:space="preserve" style="white-space:pre"><tspan fill="#f1eeff">image_keeper_images</tspan><tspan fill="#ffe08a" font-weight="bold"> 3</tspan></text>
+    <text x="24" y="350" xml:space="preserve" style="white-space:pre"><tspan fill="#f1eeff">image_keeper_image_protected</tspan><tspan fill="#a99be0">{image="</tspan><tspan fill="#7cc4ff">localhost/api:1.4</tspan><tspan fill="#a99be0">"}</tspan><tspan fill="#5ee38a" font-weight="bold"> 1</tspan></text>
+    <text x="24" y="370" xml:space="preserve" style="white-space:pre"><tspan fill="#f1eeff">image_keeper_image_protected</tspan><tspan fill="#a99be0">{image="</tspan><tspan fill="#7cc4ff">localhost/backup-job:latest</tspan><tspan fill="#a99be0">"}</tspan><tspan fill="#5ee38a" font-weight="bold"> 1</tspan></text>
+    <text x="24" y="390" xml:space="preserve" style="white-space:pre"><tspan fill="#f1eeff">image_keeper_image_protected</tspan><tspan fill="#a99be0">{image="</tspan><tspan fill="#7cc4ff">localhost/web:2.1</tspan><tspan fill="#a99be0">"}</tspan><tspan fill="#5ee38a" font-weight="bold"> 1</tspan></text>
+    <text x="24" y="410" xml:space="preserve" style="white-space:pre"><tspan fill="#f1eeff">image_keeper_image_present</tspan><tspan fill="#a99be0">{image="</tspan><tspan fill="#7cc4ff">localhost/api:1.4</tspan><tspan fill="#a99be0">"}</tspan><tspan fill="#5ee38a" font-weight="bold"> 1</tspan></text>
+    <text x="24" y="430" xml:space="preserve" style="white-space:pre"><tspan fill="#f1eeff">image_keeper_image_present</tspan><tspan fill="#a99be0">{image="</tspan><tspan fill="#7cc4ff">localhost/backup-job:latest</tspan><tspan fill="#a99be0">"}</tspan><tspan fill="#5ee38a" font-weight="bold"> 1</tspan></text>
+    <text x="24" y="450" xml:space="preserve" style="white-space:pre"><tspan fill="#f1eeff">image_keeper_image_present</tspan><tspan fill="#a99be0">{image="</tspan><tspan fill="#7cc4ff">localhost/web:2.1</tspan><tspan fill="#a99be0">"}</tspan><tspan fill="#5ee38a" font-weight="bold"> 1</tspan></text>
+    <text x="24" y="470" xml:space="preserve" style="white-space:pre"><tspan fill="#f1eeff">image_keeper_copy_bytes</tspan><tspan fill="#a99be0">{image="</tspan><tspan fill="#7cc4ff">localhost/api:1.4</tspan><tspan fill="#a99be0">"}</tspan><tspan fill="#ffe08a" font-weight="bold"> 61002345</tspan></text>
+    <text x="24" y="490" xml:space="preserve" style="white-space:pre"><tspan fill="#f1eeff">image_keeper_copy_bytes</tspan><tspan fill="#a99be0">{image="</tspan><tspan fill="#7cc4ff">localhost/backup-job:latest</tspan><tspan fill="#a99be0">"}</tspan><tspan fill="#ffe08a" font-weight="bold"> 12298764</tspan></text>
+    <text x="24" y="510" xml:space="preserve" style="white-space:pre"><tspan fill="#f1eeff">image_keeper_copy_bytes</tspan><tspan fill="#a99be0">{image="</tspan><tspan fill="#7cc4ff">localhost/web:2.1</tspan><tspan fill="#a99be0">"}</tspan><tspan fill="#ffe08a" font-weight="bold"> 54187320</tspan></text>
+    <text x="24" y="530"><tspan fill="#5ee38a" font-weight="bold">$</tspan> <tspan fill="#ffffff"></tspan></text>
+  </g>
+    <g class="fin"><rect class="blink" x="40.9" y="517" width="8.4" height="17" fill="#c9b8ff"/></g>
+    <rect width="1000" height="40" fill="url(#bar)"/>
+    <rect y="40" width="1000" height="1" fill="#3a2f72"/>
+  </g>
+  <circle cx="22" cy="20" r="6.5" fill="#ff5f57"/><circle cx="42" cy="20" r="6.5" fill="#febc2e"/><circle cx="62" cy="20" r="6.5" fill="#28c840"/>
+  <text x="500" y="25" text-anchor="middle" font-family="DejaVu Sans, Noto Sans, sans-serif" font-size="13" fill="#a99be0">user@server-1: ~</text>
+  <rect x="781" y="10" width="205" height="20" rx="10" fill="#120f26" stroke="#9a5be0" stroke-opacity="0.6"/>
+  <text x="883.3" y="24" text-anchor="middle" font-family="DejaVu Sans, Noto Sans, sans-serif" font-size="11" fill="#d9d2ff">image-keeper-dockerd 1.0.1</text>
+  <rect x="1" y="1" width="998" height="554" rx="13" fill="none" stroke="url(#tedge)" stroke-opacity="0.55" stroke-width="2"/>
+</svg>

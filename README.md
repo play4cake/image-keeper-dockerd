@@ -1,13 +1,16 @@
+<p align="center"><img src="docs/banner.png" alt="image-keeper-dockerd" width="100%"></p>
+
 <p align="center"><a href="#english">🇬🇧 English</a> · <a href="#russian">🇷🇺 Русский</a></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Docker-compose-2496ED?logo=docker&logoColor=white" alt="Docker compose">
-  <img src="https://img.shields.io/badge/systemd-timer-30D475" alt="systemd">
-  <img src="https://img.shields.io/badge/Telegram-alerts-26A5E4?logo=telegram&logoColor=white" alt="Telegram">
-  <img src="https://img.shields.io/badge/Prometheus-metrics-E6522C?logo=prometheus&logoColor=white" alt="Prometheus">
-  <img src="https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white" alt="Python 3.13">
-  <img src="https://img.shields.io/badge/bash-5+-4EAA25?logo=gnubash&logoColor=white" alt="bash 5+">
-  <img src="https://img.shields.io/badge/license-MIT-lightgrey" alt="MIT">
+  <a href="https://github.com/play4cake/image-keeper-dockerd/releases"><img src="https://img.shields.io/github/v/release/play4cake/image-keeper-dockerd?style=flat-square&amp;color=7cc4ff&amp;labelColor=231b4a" alt="Release"></a>
+  <a href="https://github.com/play4cake/image-keeper-dockerd/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/play4cake/image-keeper-dockerd/ci.yml?branch=main&amp;label=CI&amp;style=flat-square&amp;labelColor=231b4a" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/play4cake/image-keeper-dockerd?style=flat-square&amp;color=a99be0&amp;labelColor=231b4a" alt="License: MIT"></a>
+  <img src="docs/badges/docker-compose.svg" alt="Docker Engine with the compose plugin">
+  <img src="docs/badges/systemd-timer.svg" alt="Restore by a systemd timer">
+  <img src="docs/badges/telegram.svg" alt="Telegram alerts">
+  <img src="docs/badges/prometheus.svg" alt="Prometheus metrics">
+  <img src="docs/badges/python-bash.svg" alt="Python 3.13 service, bash 5 host script">
 </p>
 
 <a id="contents"></a>
@@ -45,6 +48,8 @@ It is the Docker Engine version of [image-keeper](https://github.com/play4cake/i
 ## ⚙️ How it works
 
 A small service in a container saves the copies (it reads Docker through its own proxy), and a script on the host loads them back.
+
+<p align="center"><img src="docs/how-it-works.png" alt="How it works: compose files, containers and KEEP_IMAGES name the images, the service saves copies through its read-only proxy, the host script loads a lost image back" width="100%"></p>
 
 ```
  /opt/**/compose.yaml   image: localhost/web:2.1      running and stopped containers      KEEP_IMAGES
@@ -86,6 +91,8 @@ Only when something is wrong or was fixed. Without Telegram settings it only wri
 
 A warning comes once and again every `ALERT_REPEAT_HOURS` (24) while it is still true. If Telegram can't be reached (at boot, for example), the message waits on disk and is sent a minute later, marked ⏳.
 
+<p align="center"><img src="docs/messages-en.png" alt="Telegram chat: an image loaded from the copy, a missing image without a copy sent late, low disk space and its quiet end" width="80%"><br><sub>Example messages: 🔊 with sound, 🔕 silent. The second one waited for the network, so it has the ⏳ line.</sub></p>
+
 <a id="en-metrics"></a>
 ## 📈 Health and metrics
 
@@ -98,7 +105,7 @@ The service answers on port `9890` of its container. The port is not published: 
 |---|---|
 | `image_keeper_up` | 1 if the last list of images came from the API |
 | `image_keeper_images` | images that are needed (and match `KEEP_REGEX`) |
-| `image_keeper_image_protected{image}` | 1 if the copy matches the image now |
+| `image_keeper_image_protected{image}` | 1 if the copy matches the image now, or the image is gone but its copy exists |
 | `image_keeper_image_present{image}` | 1 if the image is in Docker |
 | `image_keeper_copy_bytes{image}`, `image_keeper_copy_timestamp_seconds{image}` | size and time of the copy |
 | `image_keeper_saves_total`, `image_keeper_save_errors_total` | saved copies and failures since the start |
@@ -108,6 +115,8 @@ The service answers on port `9890` of its container. The port is not published: 
 | `image_keeper_telegram_sent_total`, `image_keeper_telegram_failed_total` | Telegram |
 
 From inside: `docker exec image-keeper-dockerd wget -qO- 127.0.0.1:9890/metrics`.
+
+<p align="center"><img src="docs/terminal-service.png" alt="Terminal: the log of the service with saved copies, the report of the once command and the first lines of /metrics" width="90%"><br><sub>The service: its log, <code>once</code> and the beginning of <code>/metrics</code>. Example data.</sub></p>
 
 <a id="en-need"></a>
 ## 📦 What you need
@@ -219,6 +228,8 @@ docker logs image-keeper-dockerd                     # what the service did
 journalctl -t image-keeper-dockerd                   # what the host script did
 ```
 
+<p align="center"><img src="docs/terminal-restore.svg" alt="Animated terminal: docker image prune removes an image, status shows it is gone, ensure --all loads it from the copy, status is fine again" width="90%"><br><sub>An image is pruned and loaded back by hand; the timer does the same within a minute. Example data. A still frame: <a href="docs/terminal-restore.png">terminal-restore.png</a>.</sub></p>
+
 <a id="en-safety"></a>
 ## 🔒 Safety
 
@@ -282,6 +293,8 @@ image-keeper-dockerd хранит на диске копию каждого та
 
 Небольшой сервис в контейнере сохраняет копии (Docker он читает через свой прокси), а скрипт на хосте загружает их обратно.
 
+<p align="center"><img src="docs/how-it-works.png" alt="Как устроено: compose-файлы, контейнеры и KEEP_IMAGES называют образы, сервис сохраняет копии через свой прокси только для чтения, скрипт на хосте загружает пропавший образ обратно" width="100%"></p>
+
 ```
  /opt/**/compose.yaml   image: localhost/web:2.1      работающие и остановленные контейнеры   KEEP_IMAGES
               │ (только чтение)                               │                                │
@@ -322,6 +335,8 @@ image-keeper-dockerd хранит на диске копию каждого та
 
 Предупреждение приходит один раз и повторяется каждые `ALERT_REPEAT_HOURS` (24) часа, пока не исправлено. Если Telegram недоступен (например, при загрузке), сообщение ждёт на диске и уходит через минуту с пометкой ⏳.
 
+<p align="center"><img src="docs/messages-ru.png" alt="Чат Telegram: образ загружен из копии, образа и копии нет (отправлено позже), мало места и тихое сообщение, что место снова есть" width="80%"><br><sub>Примеры сообщений (<code>UI_LANG=ru</code>): 🔊 со звуком, 🔕 без звука. Второе ждало сеть, поэтому в нём строка с ⏳.</sub></p>
+
 <a id="ru-metrics"></a>
 ## 📈 Проверка и метрики
 
@@ -334,7 +349,7 @@ image-keeper-dockerd хранит на диске копию каждого та
 |---|---|
 | `image_keeper_up` | 1, если последний список образов пришёл из API |
 | `image_keeper_images` | нужные образы (подходящие под `KEEP_REGEX`) |
-| `image_keeper_image_protected{image}` | 1, если копия совпадает с образом сейчас |
+| `image_keeper_image_protected{image}` | 1, если копия совпадает с образом сейчас или образа уже нет, а копия есть |
 | `image_keeper_image_present{image}` | 1, если образ есть в Docker |
 | `image_keeper_copy_bytes{image}`, `image_keeper_copy_timestamp_seconds{image}` | размер и время копии |
 | `image_keeper_saves_total`, `image_keeper_save_errors_total` | сохранённые копии и сбои с запуска |
@@ -344,6 +359,8 @@ image-keeper-dockerd хранит на диске копию каждого та
 | `image_keeper_telegram_sent_total`, `image_keeper_telegram_failed_total` | Telegram |
 
 Изнутри: `docker exec image-keeper-dockerd wget -qO- 127.0.0.1:9890/metrics`.
+
+<p align="center"><img src="docs/terminal-service.png" alt="Терминал: журнал сервиса с сохранёнными копиями, отчёт команды once и первые строки /metrics" width="90%"><br><sub>Сервис: журнал, <code>once</code> и начало <code>/metrics</code>. Данные вымышленные.</sub></p>
 
 <a id="ru-need"></a>
 ## 📦 Что нужно
@@ -454,6 +471,8 @@ sudo docker exec image-keeper-dockerd python -m image_keeper send-test   # те�
 docker logs image-keeper-dockerd                     # что делал сервис
 journalctl -t image-keeper-dockerd                   # что делал скрипт на хосте
 ```
+
+<p align="center"><img src="docs/terminal-restore.svg" alt="Анимированный терминал: docker image prune удаляет образ, status показывает, что его нет, ensure --all загружает его из копии, status снова в порядке" width="90%"><br><sub>Образ удалён и возвращён вручную; таймер сделает то же в течение минуты. Данные вымышленные. Статичный кадр: <a href="docs/terminal-restore.png">terminal-restore.png</a>.</sub></p>
 
 <a id="ru-safety"></a>
 ## 🔒 Безопасность
