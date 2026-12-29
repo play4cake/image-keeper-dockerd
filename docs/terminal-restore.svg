@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="436" viewBox="0 0 1000 436">
+  <!-- Animated terminal: an image is pruned, status shows it, the host script loads it back (output as host/image-keeper-dockerd 1.0.1 prints it; images, sizes and the host are examples). Default and prefers-reduced-motion = the last frame -->
+  <style>
+    .cover { transform: translate(0px, 360px); }
+    .fin { opacity: 1; }
+    .t0 { transform: translate(354.0px, 0px); }
+    .c0 { opacity: 0; }
+    .t1 { transform: translate(278.1px, 0px); }
+    .c1 { opacity: 0; }
+    .t2 { transform: translate(328.7px, 0px); }
+    .c2 { opacity: 0; }
+    .t3 { transform: translate(278.1px, 0px); }
+    .c3 { opacity: 0; }
+    @media (prefers-reduced-motion: no-preference) {
+      .cover { animation: cover 23s step-end infinite; }
+      .fin { animation: fin 23s step-end infinite; }
+      .blink { animation: blink 1s step-end infinite; }
+      .t0 { animation: t0 23s linear infinite; }
+      .c0 { animation: c0 23s step-end infinite; }
+      .t1 { animation: t1 23s linear infinite; }
+      .c1 { animation: c1 23s step-end infinite; }
+      .t2 { animation: t2 23s linear infinite; }
+      .c2 { animation: c2 23s step-end infinite; }
+      .t3 { animation: t3 23s linear infinite; }
+      .c3 { animation: c3 23s step-end infinite; }
+    }
+    @keyframes cover { 0% { transform: translate(0px, 0px); } 3.48% { transform: translate(0px, 20px); } 14.34% { transform: translate(0px, 40px); } 22.25% { transform: translate(0px, 60px); } 32.02% { transform: translate(0px, 80px); } 32.97% { transform: translate(0px, 100px); } 33.93% { transform: translate(0px, 120px); } 34.89% { transform: translate(0px, 140px); } 35.84% { transform: translate(0px, 160px); } 36.80% { transform: translate(0px, 180px); } 44.71% { transform: translate(0px, 200px); } 55.21% { transform: translate(0px, 220px); } 63.12% { transform: translate(0px, 240px); } 72.89% { transform: translate(0px, 260px); } 73.84% { transform: translate(0px, 280px); } 74.80% { transform: translate(0px, 300px); } 75.76% { transform: translate(0px, 320px); } 76.71% { transform: translate(0px, 340px); } 77.67% { transform: translate(0px, 360px); } 100% { transform: translate(0px, 360px); } }
+    @keyframes fin { 0% { opacity: 0; } 77.67% { opacity: 1; } 100% { opacity: 1; } }
+    @keyframes blink { 0% { opacity: 1; } 50% { opacity: 0; } 100% { opacity: 1; } }
+    @keyframes t0 { 0%, 5.65% { transform: translate(0px, 0px); animation-timing-function: steps(41, end); } 12.82%, 100% { transform: translate(354.0px, 0px); } }
+    @keyframes c0 { 0% { opacity: 1; } 14.12% { opacity: 0; } 100% { opacity: 0; } }
+    @keyframes t1 { 0%, 24.43% { transform: translate(0px, 0px); animation-timing-function: steps(32, end); } 30.50%, 100% { transform: translate(278.1px, 0px); } }
+    @keyframes c1 { 0% { opacity: 1; } 31.80% { opacity: 0; } 100% { opacity: 0; } }
+    @keyframes t2 { 0%, 46.89% { transform: translate(0px, 0px); animation-timing-function: steps(38, end); } 53.69%, 100% { transform: translate(328.7px, 0px); } }
+    @keyframes c2 { 0% { opacity: 1; } 54.99% { opacity: 0; } 100% { opacity: 0; } }
+    @keyframes t3 { 0%, 65.30% { transform: translate(0px, 0px); animation-timing-function: steps(32, end); } 71.37%, 100% { transform: translate(278.1px, 0px); } }
+    @keyframes c3 { 0% { opacity: 1; } 72.67% { opacity: 0; } 100% { opacity: 0; } }
+  </style>
+  <defs>
+    <linearGradient id="bar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2157"/><stop offset="1" stop-color="#1b1640"/></linearGradient>
+    <linearGradient id="tedge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff9a5a"/><stop offset="0.5" stop-color="#9a5be0"/><stop offset="1" stop-color="#4aa8ff"/>
+    </linearGradient>
+    <clipPath id="win"><rect width="1000" height="436" rx="14"/></clipPath>
+  </defs>
+  <g clip-path="url(#win)">
+    <rect width="1000" height="436" fill="#0e0b1f"/>
+  <g font-family="DejaVu Sans Mono, Noto Sans Mono, Menlo, Consolas, monospace" font-size="14" xml:space="preserve">
+    <text x="24" y="70"><tspan fill="#5ee38a" font-weight="bold">$</tspan> <tspan fill="#ffffff">sudo docker image prune -a -f | tail -n 1</tspan></text>
+    <text x="24" y="90" xml:space="preserve" style="white-space:pre"><tspan fill="#ffb84d">Total reclaimed space: 148.3MB</tspan></text>
+    <text x="24" y="110"><tspan fill="#5ee38a" font-weight="bold">$</tspan> <tspan fill="#ffffff">sudo image-keeper-dockerd status</tspan></text>
+    <text x="24" y="130" xml:space="preserve" style="white-space:pre"><tspan fill="#a99be0">IMAGE                                            IN-STORAGE COPY</tspan></text>
+    <text x="24" y="150" xml:space="preserve" style="white-space:pre"><tspan fill="#f1eeff">localhost/api:1.4                                </tspan><tspan fill="#5ee38a" font-weight="bold">yes        </tspan><tspan fill="#d9d2ff">2026-12-27 18:20, 59M</tspan></text>
+    <text x="24" y="170" xml:space="preserve" style="white-space:pre"><tspan fill="#f1eeff">localhost/backup-job:latest                      </tspan><tspan fill="#5ee38a" font-weight="bold">yes        </tspan><tspan fill="#d9d2ff">2026-12-27 18:20, 12M</tspan></text>
+    <text x="24" y="190" xml:space="preserve" style="white-space:pre"><tspan fill="#f1eeff">localhost/web:2.1                                </tspan><tspan fill="#ff6f7d" font-weight="bold">NO         </tspan><tspan fill="#ffe08a">2026-12-27 18:21, 52M - will be loaded within a minute</tspan></text>
+    <text x="24" y="210" xml:space="preserve" style="white-space:pre"><tspan fill="#ffe08a"> (or now: image-keeper-dockerd ensure --all)</tspan></text>
+    <text x="24" y="230" xml:space="preserve" style="white-space:pre"><tspan fill="#7cc4ff">Telegram: on (/etc/image-keeper-dockerd.env)</tspan></text>
+    <text x="24" y="250"><tspan fill="#5ee38a" font-weight="bold">$</tspan> <tspan fill="#ffffff">sudo image-keeper-dockerd ensure --all</tspan></text>
+    <text x="24" y="270" xml:space="preserve" style="white-space:pre"><tspan fill="#f1eeff">image </tspan><tspan fill="#ffffff" font-weight="bold">localhost/web:2.1</tspan><tspan fill="#f1eeff"> was missing, </tspan><tspan fill="#5ee38a">loaded from the copy of 2026-12-27 18:21</tspan></text>
+    <text x="24" y="290"><tspan fill="#5ee38a" font-weight="bold">$</tspan> <tspan fill="#ffffff">sudo image-keeper-dockerd status</tspan></text>
+    <text x="24" y="310" xml:space="preserve" style="white-space:pre"><tspan fill="#a99be0">IMAGE                                            IN-STORAGE COPY</tspan></text>
+    <text x="24" y="330" xml:space="preserve" style="white-space:pre"><tspan fill="#f1eeff">localhost/api:1.4                                </tspan><tspan fill="#5ee38a" font-weight="bold">yes        </tspan><tspan fill="#d9d2ff">2026-12-27 18:20, 59M</tspan></text>
+    <text x="24" y="350" xml:space="preserve" style="white-space:pre"><tspan fill="#f1eeff">localhost/backup-job:latest                      </tspan><tspan fill="#5ee38a" font-weight="bold">yes        </tspan><tspan fill="#d9d2ff">2026-12-27 18:20, 12M</tspan></text>
+    <text x="24" y="370" xml:space="preserve" style="white-space:pre"><tspan fill="#f1eeff">localhost/web:2.1                                </tspan><tspan fill="#5ee38a" font-weight="bold">yes        </tspan><tspan fill="#d9d2ff">2026-12-27 18:21, 52M</tspan></text>
+    <text x="24" y="390" xml:space="preserve" style="white-space:pre"><tspan fill="#7cc4ff">Telegram: on (/etc/image-keeper-dockerd.env)</tspan></text>
+    <text x="24" y="410"><tspan fill="#5ee38a" font-weight="bold">$</tspan> <tspan fill="#ffffff"></tspan></text>
+  </g>
+    <g class="t0"><rect x="39.9" y="56" width="1000" height="19" fill="#0e0b1f"/><g class="c0"><rect class="blink" x="40.9" y="57" width="8.4" height="17" fill="#c9b8ff"/></g></g>
+    <g class="t1"><rect x="39.9" y="96" width="1000" height="19" fill="#0e0b1f"/><g class="c1"><rect class="blink" x="40.9" y="97" width="8.4" height="17" fill="#c9b8ff"/></g></g>
+    <g class="t2"><rect x="39.9" y="236" width="1000" height="19" fill="#0e0b1f"/><g class="c2"><rect class="blink" x="40.9" y="237" width="8.4" height="17" fill="#c9b8ff"/></g></g>
+    <g class="t3"><rect x="39.9" y="276" width="1000" height="19" fill="#0e0b1f"/><g class="c3"><rect class="blink" x="40.9" y="277" width="8.4" height="17" fill="#c9b8ff"/></g></g>
+    <g class="fin"><rect class="blink" x="40.9" y="397" width="8.4" height="17" fill="#c9b8ff"/></g>
+    <rect class="cover" x="0" y="55" width="1000" height="476" fill="#0e0b1f"/>
+    <rect width="1000" height="40" fill="url(#bar)"/>
+    <rect y="40" width="1000" height="1" fill="#3a2f72"/>
+  </g>
+  <circle cx="22" cy="20" r="6.5" fill="#ff5f57"/><circle cx="42" cy="20" r="6.5" fill="#febc2e"/><circle cx="62" cy="20" r="6.5" fill="#28c840"/>
+  <text x="500" y="25" text-anchor="middle" font-family="DejaVu Sans, Noto Sans, sans-serif" font-size="13" fill="#a99be0">user@server-1: ~</text>
+  <rect x="781" y="10" width="205" height="20" rx="10" fill="#120f26" stroke="#9a5be0" stroke-opacity="0.6"/>
+  <text x="883.3" y="24" text-anchor="middle" font-family="DejaVu Sans, Noto Sans, sans-serif" font-size="11" fill="#d9d2ff">image-keeper-dockerd 1.0.1</text>
+  <rect x="1" y="1" width="998" height="434" rx="13" fill="none" stroke="url(#tedge)" stroke-opacity="0.55" stroke-width="2"/>
+</svg>

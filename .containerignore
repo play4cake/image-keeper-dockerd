@@ -2,6 +2,7 @@
 .git
 .github
 deploy
+docs
 host
 tools
 install.sh

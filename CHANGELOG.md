@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- README: banner, local badges, a diagram, example messages and terminal pictures (`docs/`, rendered by `tools/render-images.sh`).
+
 ## 1.0.1 — 2026-12-28
 
 - Published images carry a signed build provenance attestation; the README shows how to check it.
