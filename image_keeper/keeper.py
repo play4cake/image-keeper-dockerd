@@ -1,6 +1,7 @@
 """One pass: which images are needed, which copies are old, save the changed ones, tidy up, alert."""
 
 import glob
+import json
 import logging
 import os
 import re
@@ -11,6 +12,8 @@ import time
 from .docker import ApiError
 
 log = logging.getLogger("image-keeper")
+
+SOURCES_FILE = "sources.json"      # in KEEP_DIR: which file each copy comes from
 
 COMPOSE_FILE = re.compile(r"^(docker-)?compose([.-][A-Za-z0-9_.-]+)?\.ya?ml$")
 IMAGE_LINE = re.compile(r"""^\s*image\s*:\s*(?:"([^"]*)"|'([^']*)'|([^\s#"']+))""")
@@ -35,12 +38,18 @@ def lookup_name(image):
     return image if ":" in last else image + ":latest"
 
 
-def compose_files(compose_dir):
+def compose_files(compose_dir, errors=None):
     """compose.yaml, docker-compose.yml, compose.override.yaml and so on, up to COMPOSE_DEPTH folders
-    deep. Hidden folders and folders of packages are skipped."""
+    deep. Hidden folders and folders of packages are skipped. Folders that can't be listed go to errors:
+    path -> exception."""
     found = []
     base = compose_dir.rstrip(os.sep).count(os.sep)
-    for root, dirs, files in os.walk(compose_dir, followlinks=False):
+
+    def failed(exc):
+        if errors is not None:
+            errors[exc.filename] = exc
+
+    for root, dirs, files in os.walk(compose_dir, onerror=failed, followlinks=False):
         if root.rstrip(os.sep).count(os.sep) - base >= COMPOSE_DEPTH:
             dirs[:] = []
         else:
@@ -82,6 +91,10 @@ class Keeper:
         self.save_errors = 0
         self.passes = 0
         self.free_bytes = -1
+        self.seen = {}                  # image -> the files that name it, from the last pass
+        self.unread = set()             # files and folders that could not be read in the last pass
+        self.held = set()               # copies kept only because of them
+        self.sources = None             # copy name -> files, see _load_sources
         self.images = {}                # image -> {"present", "copy_bytes", "copy_time", "up_to_date"}
 
     def touch(self):
@@ -90,21 +103,68 @@ class Keeper:
     # --- reading ----------------------------------------------------------------------------------
     def wanted(self, container_images):
         """Local images that are needed: named in a compose file, used by a container, or in KEEP_IMAGES."""
-        names = []
+        names = []                      # (image, the file that names it or None)
+        errors = {}
         self.compose_ok = os.path.isdir(self.cfg.compose_dir)
         if self.compose_ok:
-            for path in compose_files(self.cfg.compose_dir):
+            for path in compose_files(self.cfg.compose_dir, errors):
                 try:
-                    names += images_in(path)
+                    names += [(image, path) for image in images_in(path)]
                 except OSError as exc:
-                    log.warning("can't read %s: %s", path, exc)
-        names += list(container_images) + list(self.cfg.keep_images)
-        images = set()
-        for name in names:
+                    errors[path] = exc
+        else:
+            errors[self.cfg.compose_dir] = "no such folder"
+        self._note_unread(errors)
+        names += [(image, None) for image in list(container_images) + list(self.cfg.keep_images)]
+        self.seen = {}
+        for name, path in names:
             # not name@sha256:... (an image pinned by digest has no tag to load it back under)
             if name and "@" not in name and self.cfg.keep_regex.search(name):
-                images.add(lookup_name(name))
-        return sorted(images)
+                self.seen.setdefault(lookup_name(name), set()).update({path} if path else set())
+        return sorted(self.seen)
+
+    # --- which file each copy comes from ----------------------------------------------------------
+    def _load_sources(self):
+        """copy name -> the files its image was seen in. Kept on disk, so it survives a restart."""
+        try:
+            with open(os.path.join(self.cfg.keep_dir, SOURCES_FILE), encoding="utf-8") as f:
+                data = json.load(f)
+            return {str(k): [str(p) for p in v] for k, v in data.items() if isinstance(v, list)}
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError, AttributeError) as exc:
+            log.warning("can't use %s, starting a new one: %s", SOURCES_FILE, exc)
+            return {}
+
+    def _save_sources(self, sources):
+        if sources == self.sources:
+            return
+        path = os.path.join(self.cfg.keep_dir, SOURCES_FILE)
+        try:
+            with open(path + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(sources, f, indent=1, sort_keys=True)
+            os.replace(path + ".tmp", path)
+        except OSError as exc:
+            log.warning("can't write %s: %s", path, exc)
+        self.sources = sources
+
+    def _note_unread(self, errors):
+        """Remember what could not be read in this pass; each path is logged once, not every minute."""
+        for path, exc in sorted(errors.items()):
+            if path not in self.unread:
+                log.warning("can't read %s: %s", path, exc)
+        self.unread = set(errors)
+
+    def _is_unread(self, path):
+        return any(path == u or path.startswith(u.rstrip(os.sep) + os.sep) for u in self.unread)
+
+    def _may_be_needed(self, name):
+        """A copy that no file asks for now, while some files can't be read: it goes only if the files it
+        came from are known and none of them is among the unreadable ones."""
+        if not self.unread:
+            return False
+        known = self.sources.get(name)
+        return known is None or any(self._is_unread(p) for p in known)
 
     def base(self, image):
         return os.path.join(self.cfg.keep_dir, copy_name(image))
@@ -181,9 +241,11 @@ class Keeper:
         started = self.clock()
         self.touch()
         os.makedirs(self.cfg.keep_dir, mode=0o700, exist_ok=True)
-        for pattern in ("*.tmp.tar.zst", "*.id.tmp", "*.name.tmp"):
+        for pattern in ("*.tmp.tar.zst", "*.id.tmp", SOURCES_FILE + ".tmp", "*.name.tmp"):
             for leftover in glob.glob(os.path.join(self.cfg.keep_dir, pattern)):
                 self._remove(leftover)        # from a run that was killed
+        if self.sources is None:
+            self.sources = self._load_sources()
         self.n.flush()
 
         try:
@@ -276,14 +338,28 @@ class Keeper:
         # mounted right now than that no image is needed any more, so then nothing is deleted.
         if wanted:
             keep = {copy_name(i) for i in wanted}
+            held = set()
             for path in glob.glob(os.path.join(self.cfg.keep_dir, "*.tar.zst")):
                 name = os.path.basename(path)[: -len(".tar.zst")]
-                if name not in keep:
+                if name not in keep and self._may_be_needed(name):
+                    held.add(name)
+                elif name not in keep:
                     self._remove(path)
                     self._remove(path[: -len(".tar.zst")] + ".id")
                     self._remove(path[: -len(".tar.zst")] + ".name")
                     log.info("copy removed, this image is not needed any more: %s", name)
-            self.n.forget(keep)
+            if held != self.held:
+                for name in sorted(held - self.held):
+                    log.warning("copy kept, a file that may name this image can't be read: %s", name)
+                self.held = held
+            sources = {copy_name(i): sorted(p | {o for o in self.sources.get(copy_name(i), []) if self._is_unread(o)})
+                       for i, p in self.seen.items()}
+            if self.unread - {self.cfg.compose_dir}:
+                # only a container names the image, but an unreadable file may name it too: not known yet
+                sources = {n: files for n, files in sources.items() if files}
+            sources.update({n: self.sources[n] for n in (held | keep) - set(sources) if n in self.sources})
+            self._save_sources(sources)
+            self.n.forget(keep | held)
         else:
             log.info("no needed images match KEEP_REGEX: old copies are left as they are")
 
