@@ -1,4 +1,6 @@
-"""One pass: which images are needed, which copies are old, save the changed ones, tidy up, alert."""
+"""EN: One pass: which images are needed, which copies are old, save the changed ones, tidy up, alert.
+RU: Один проход: какие образы нужны, какие копии устарели, сохранить изменившиеся, убрать лишнее, предупредить.
+"""
 
 import glob
 import json
@@ -13,21 +15,29 @@ from .docker import ApiError
 
 log = logging.getLogger("image-keeper")
 
-SOURCES_FILE = "sources.json"      # in KEEP_DIR: which file each copy comes from
+# EN: in KEEP_DIR: which file each copy comes from
+# RU: в KEEP_DIR: из какого файла взята каждая копия
+SOURCES_FILE = "sources.json"
 
 COMPOSE_FILE = re.compile(r"^(docker-)?compose([.-][A-Za-z0-9_.-]+)?\.ya?ml$")
 IMAGE_LINE = re.compile(r"""^\s*image\s*:\s*(?:"([^"]*)"|'([^']*)'|([^\s#"']+))""")
-COMPOSE_DEPTH = 3          # folders below COMPOSE_DIR that are searched for compose files
+# EN: folders below COMPOSE_DIR that are searched for compose files
+# RU: сколько уровней папок ниже COMPOSE_DIR просматривать в поисках compose-файлов
+COMPOSE_DEPTH = 3
 SKIP_DIRS = {"node_modules", "vendor", "__pycache__"}
 
 
 def copy_name(image):
-    """localhost/web:1.2 -> localhost_web_1.2 (the same rule as the host script, so both find one file)."""
+    """EN: localhost/web:1.2 -> localhost_web_1.2 (the same rule as the host script, so both find one file).
+    RU: localhost/web:1.2 -> localhost_web_1.2 (то же правило, что в скрипте на хосте, чтобы оба находили один файл).
+    """
     return image.replace("/", "_").replace(":", "_")
 
 
 def lookup_name(image):
-    """The tag Docker lists for an image name: no tag means :latest, docker.io/library/ is dropped."""
+    """EN: The tag Docker lists for an image name: no tag means :latest, docker.io/library/ is dropped.
+    RU: Тег, под которым Docker показывает имя образа: без тега значит :latest, docker.io/library/ отбрасывается.
+    """
     if "@" in image:
         return image
     for prefix in ("docker.io/library/", "index.docker.io/library/", "docker.io/", "index.docker.io/"):
@@ -39,9 +49,13 @@ def lookup_name(image):
 
 
 def compose_files(compose_dir, errors=None):
-    """compose.yaml, docker-compose.yml, compose.override.yaml and so on, up to COMPOSE_DEPTH folders
-    deep. Hidden folders and folders of packages are skipped. Folders that can't be listed go to errors:
-    path -> exception."""
+    """EN: compose.yaml, docker-compose.yml, compose.override.yaml and so on, up to COMPOSE_DEPTH folders
+      deep. Hidden folders and folders of packages are skipped. Folders that can't be listed go to errors:
+      path -> exception.
+    RU: compose.yaml, docker-compose.yml, compose.override.yaml и так далее, до COMPOSE_DEPTH папок
+      вглубь. Скрытые папки и папки пакетов пропускаются. Папки, которые не удалось прочитать, попадают в errors:
+      путь -> исключение.
+    """
     found = []
     base = compose_dir.rstrip(os.sep).count(os.sep)
 
@@ -59,8 +73,11 @@ def compose_files(compose_dir, errors=None):
 
 
 def images_in(path):
-    """Every "image:" value of a compose file. Values with ${variables} are skipped: what they turn
-    into is only known to docker compose."""
+    """EN: Every "image:" value of a compose file. Values with ${variables} are skipped: what they turn
+      into is only known to docker compose.
+    RU: Все значения "image:" из compose-файла. Значения с ${variables} пропускаются: во что они
+      превратятся, знает только docker compose.
+    """
     images = []
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
@@ -80,8 +97,12 @@ class Keeper:
         self.clock = clock
         self.lock = threading.Lock()
         self.started = clock()
-        self.beat = 0.0                 # the loop is alive (also moves during a long save)
-        self.api_ok = False             # the last list of images came from the API
+        # EN: the loop is alive (also moves during a long save)
+        # RU: цикл жив (обновляется и во время долгого сохранения)
+        self.beat = 0.0
+        # EN: the last list of images came from the API
+        # RU: последний список образов получен от API
+        self.api_ok = False
         self.api_failing_since = None
         self.compose_ok = False
         self._told_no_compose = False
@@ -91,19 +112,29 @@ class Keeper:
         self.save_errors = 0
         self.passes = 0
         self.free_bytes = -1
-        self.seen = {}                  # image -> the files that name it, from the last pass
-        self.unread = set()             # files and folders that could not be read in the last pass
-        self.held = set()               # copies kept only because of them
-        self.sources = None             # copy name -> files, see _load_sources
-        self.images = {}                # image -> {"present", "copy_bytes", "copy_time", "up_to_date"}
+        # EN: image -> the files that name it, from the last pass
+        # RU: образ -> файлы, где он назван, с последнего прохода
+        self.seen = {}
+        # EN: files and folders that could not be read in the last pass
+        # RU: файлы и папки, которые не удалось прочитать в последнем проходе
+        self.unread = set()
+        self.held = set()               # copies kept only because of them · копии, оставленные только из-за них
+        self.sources = None             # copy name -> files, see _load_sources · имя копии -> файлы, см. _load_sources
+        # EN: image -> {"present", "copy_bytes", "copy_time", "up_to_date"}
+        # RU: образ -> {"present", "copy_bytes", "copy_time", "up_to_date"}
+        self.images = {}
 
     def touch(self):
         self.beat = self.clock()
 
-    # --- reading ----------------------------------------------------------------------------------
+    # --- reading · чтение -------------------------------------------------------------------------
     def wanted(self, container_images):
-        """Local images that are needed: named in a compose file, used by a container, or in KEEP_IMAGES."""
-        names = []                      # (image, the file that names it or None)
+        """EN: Local images that are needed: named in a compose file, used by a container, or in KEEP_IMAGES.
+        RU: Нужные локальные образы: названы в compose-файле, используются контейнером или указаны в KEEP_IMAGES.
+        """
+        # EN: (image, the file that names it or None)
+        # RU: (образ, файл, где он назван, или None)
+        names = []
         errors = {}
         self.compose_ok = os.path.isdir(self.cfg.compose_dir)
         if self.compose_ok:
@@ -118,14 +149,17 @@ class Keeper:
         names += [(image, None) for image in list(container_images) + list(self.cfg.keep_images)]
         self.seen = {}
         for name, path in names:
-            # not name@sha256:... (an image pinned by digest has no tag to load it back under)
+            # EN: not name@sha256:... (an image pinned by digest has no tag to load it back under)
+            # RU: не name@sha256:... (у образа, закреплённого по digest, нет тега, под которым его загрузить обратно)
             if name and "@" not in name and self.cfg.keep_regex.search(name):
                 self.seen.setdefault(lookup_name(name), set()).update({path} if path else set())
         return sorted(self.seen)
 
-    # --- which file each copy comes from ----------------------------------------------------------
+    # --- which file each copy comes from · из какого файла каждая копия ---------------------------
     def _load_sources(self):
-        """copy name -> the files its image was seen in. Kept on disk, so it survives a restart."""
+        """EN: copy name -> the files its image was seen in. Kept on disk, so it survives a restart.
+        RU: имя копии -> файлы, в которых встречался её образ. Хранится на диске, поэтому переживает перезапуск.
+        """
         try:
             with open(os.path.join(self.cfg.keep_dir, SOURCES_FILE), encoding="utf-8") as f:
                 data = json.load(f)
@@ -149,7 +183,9 @@ class Keeper:
         self.sources = sources
 
     def _note_unread(self, errors):
-        """Remember what could not be read in this pass; each path is logged once, not every minute."""
+        """EN: Remember what could not be read in this pass; each path is logged once, not every minute.
+        RU: Запомнить, что не удалось прочитать в этом проходе; о каждом пути пишем в журнал один раз, а не каждую минуту.
+        """
         for path, exc in sorted(errors.items()):
             if path not in self.unread:
                 log.warning("can't read %s: %s", path, exc)
@@ -159,8 +195,11 @@ class Keeper:
         return any(path == u or path.startswith(u.rstrip(os.sep) + os.sep) for u in self.unread)
 
     def _may_be_needed(self, name):
-        """A copy that no file asks for now, while some files can't be read: it goes only if the files it
-        came from are known and none of them is among the unreadable ones."""
+        """EN: A copy that no file asks for now, while some files can't be read: it goes only if the files it
+          came from are known and none of them is among the unreadable ones.
+        RU: Копия, которую сейчас не просит ни один файл, когда часть файлов не читается: она удаляется, только если файлы,
+          из которых она взята, известны и ни одного из них нет среди нечитаемых.
+        """
         if not self.unread:
             return False
         known = self.sources.get(name)
@@ -177,9 +216,11 @@ class Keeper:
         except OSError:
             return ""
 
-    # --- writing ----------------------------------------------------------------------------------
+    # --- writing · запись -------------------------------------------------------------------------
     def save(self, image, image_id):
-        """docker save (through the API) | zstd -> .tmp, then rename; then the .name file, the .id file last."""
+        """EN: docker save (through the API) | zstd -> .tmp, then rename; then the .name file, the .id file last.
+        RU: docker save (через API) | zstd -> .tmp, затем переименование; потом файл .name, файл .id последним.
+        """
         base = self.base(image)
         tmp = base + ".tmp.tar.zst"
         cmd = ["zstd", "-q", "-f", f"-{self.cfg.zstd_level}", "-T2", "-o", tmp]
@@ -213,7 +254,8 @@ class Keeper:
             return False
         try:
             os.replace(tmp, base + ".tar.zst")
-            # the host script reads the name from here: copy_name() can't be turned back into a name
+            # EN: the host script reads the name from here: copy_name() can't be turned back into a name
+            # RU: скрипт на хосте берёт имя отсюда: из copy_name() имя обратно не получить
             with open(base + ".name.tmp", "w", encoding="utf-8") as f:
                 f.write(lookup_name(image) + "\n")
             os.replace(base + ".name.tmp", base + ".name")
@@ -235,7 +277,7 @@ class Keeper:
         except OSError:
             pass
 
-    # --- one pass ---------------------------------------------------------------------------------
+    # --- one pass · один проход -------------------------------------------------------------------
     def run_once(self):
         t = self.n.t
         started = self.clock()
@@ -243,7 +285,7 @@ class Keeper:
         os.makedirs(self.cfg.keep_dir, mode=0o700, exist_ok=True)
         for pattern in ("*.tmp.tar.zst", "*.id.tmp", SOURCES_FILE + ".tmp", "*.name.tmp"):
             for leftover in glob.glob(os.path.join(self.cfg.keep_dir, pattern)):
-                self._remove(leftover)        # from a run that was killed
+                self._remove(leftover)        # from a run that was killed · от запуска, который был убит
         if self.sources is None:
             self.sources = self._load_sources()
         self.n.flush()
@@ -281,14 +323,17 @@ class Keeper:
                     f"✅ Место снова есть (свободно {free_mb} МБ), копии образов обновляются."))
 
         state = {}
-        owners = {}                     # copy name -> the image that has it
+        # EN: copy name -> the image that has it
+        # RU: имя копии -> образ, которому она принадлежит
+        owners = {}
         clashed = set()
         for image in wanted:
             self.touch()
             base = self.base(image)
             key = copy_name(image)
             if owners.setdefault(key, image) != image:
-                # localhost/a/b:1 and localhost/a_b:1 would write one file: keep only the first one
+                # EN: localhost/a/b:1 and localhost/a_b:1 would write one file: keep only the first one
+                # RU: localhost/a/b:1 и localhost/a_b:1 писали бы в один файл: сохраняем только первый
                 log.error("%s and %s would share one copy file (%s): %s is not kept", owners[key], image, key, image)
                 clashed.add(key)
                 self.n.raise_alert("clash-" + key, t(
@@ -334,8 +379,10 @@ class Keeper:
                 self.n.resolve("clash-" + key, t(f"✅ The copy file of {image} belongs to one image again.",
                                                  f"✅ Файл копии {image} снова принадлежит одному образу."))
 
-        # An empty list more likely means the compose files are being rewritten or the folder is not
-        # mounted right now than that no image is needed any more, so then nothing is deleted.
+        # EN: An empty list more likely means the compose files are being rewritten or the folder is not
+        #   mounted right now than that no image is needed any more, so then nothing is deleted.
+        # RU: Пустой список скорее значит, что compose-файлы прямо сейчас переписывают или папка сейчас
+        #   не подключена, а не что образы больше не нужны, поэтому тогда ничего не удаляется.
         if wanted:
             keep = {copy_name(i) for i in wanted}
             held = set()
@@ -355,7 +402,8 @@ class Keeper:
             sources = {copy_name(i): sorted(p | {o for o in self.sources.get(copy_name(i), []) if self._is_unread(o)})
                        for i, p in self.seen.items()}
             if self.unread - {self.cfg.compose_dir}:
-                # only a container names the image, but an unreadable file may name it too: not known yet
+                # EN: only a container names the image, but an unreadable file may name it too: not known yet
+                # RU: образ называет только контейнер, но его может называть и нечитаемый файл: пока неизвестно
                 sources = {n: files for n, files in sources.items() if files}
             sources.update({n: self.sources[n] for n in (held | keep) - set(sources) if n in self.sources})
             self._save_sources(sources)
@@ -394,10 +442,13 @@ class Keeper:
         self.n.resolve("api", self.n.t("✅ image-keeper reads the list of images again.",
                                        "✅ image-keeper снова читает список образов."))
 
-    # --- health and metrics -----------------------------------------------------------------------
+    # --- health and metrics · проверка здоровья и метрики -----------------------------------------
     def healthy(self):
-        """Alive and the API answered on the last try. It turns healthy as soon as the first list of
-        images is read, before the first copies are saved: those may take minutes on a new host."""
+        """EN: Alive and the API answered on the last try. It turns healthy as soon as the first list of
+          images is read, before the first copies are saved: those may take minutes on a new host.
+        RU: Цикл жив, и при последней попытке API ответил. Здоров сразу, как только прочитан первый список
+          образов, до сохранения первых копий: на новом хосте это может занять минуты.
+        """
         fresh = self.clock() - self.beat < self.cfg.poll_seconds * 3 + 60
         return self.api_ok and fresh
 

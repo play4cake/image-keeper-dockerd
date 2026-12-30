@@ -1,7 +1,11 @@
-# An example: a compose project as a systemd unit, its local images loaded back before it starts.
-#   install -m 644 deploy/systemd/docker-compose@.service /etc/systemd/system/
-#   systemctl enable --now docker-compose@myapp        -> /opt/myapp/compose.yaml
-# Without this unit image-keeper-dockerd-restore.timer still brings lost images back within a minute.
+# EN: An example: a compose project as a systemd unit, its local images loaded back before it starts.
+#     install -m 644 deploy/systemd/docker-compose@.service /etc/systemd/system/
+#     systemctl enable --now docker-compose@myapp        -> /opt/myapp/compose.yaml
+#   Without this unit image-keeper-dockerd-restore.timer still brings lost images back within a minute.
+# RU: Пример: compose-проект как юнит systemd, его локальные образы загружаются обратно перед запуском.
+#     install -m 644 deploy/systemd/docker-compose@.service /etc/systemd/system/
+#     systemctl enable --now docker-compose@myapp        -> /opt/myapp/compose.yaml
+#   И без этого юнита image-keeper-dockerd-restore.timer вернёт пропавшие образы в течение минуты.
 [Unit]
 Description=docker compose project %i
 Requires=docker.service
@@ -12,7 +16,8 @@ Wants=network-online.target
 Type=oneshot
 RemainAfterExit=yes
 WorkingDirectory=/opt/%i
-# "-": a failure here never stops the project from starting
+# EN: "-": a failure here never stops the project from starting
+# RU: "-": сбой здесь никогда не мешает проекту запуститься
 ExecStartPre=-/usr/local/sbin/image-keeper-dockerd ensure --compose /opt/%i
 ExecStart=/usr/bin/docker compose up -d --remove-orphans
 ExecStop=/usr/bin/docker compose down

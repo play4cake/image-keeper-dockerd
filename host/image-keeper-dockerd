@@ -1,22 +1,39 @@
 #!/usr/bin/env bash
-# image-keeper-dockerd (host script): loads lost local Docker images back from their copies.
-# The copies are saved by the image-keeper-dockerd container; this script only reads them.
+# EN: image-keeper-dockerd (host script): loads lost local Docker images back from their copies.
+#   The copies are saved by the image-keeper-dockerd container; this script only reads them.
 #
-#   image-keeper-dockerd ensure --all              every image that has a copy and is gone -> load it
-#   image-keeper-dockerd ensure <image>...         only these images (for ExecStartPre= of your units)
-#   image-keeper-dockerd ensure --compose <dir>    the images named in the compose files of <dir>
-#   image-keeper-dockerd status                    the copies and their images (exit 1 if one is behind)
-#   image-keeper-dockerd test                      send a test message to Telegram
-#   image-keeper-dockerd version
+#     image-keeper-dockerd ensure --all              every image that has a copy and is gone -> load it
+#     image-keeper-dockerd ensure <image>...         only these images (for ExecStartPre= of your units)
+#     image-keeper-dockerd ensure --compose <dir>    the images named in the compose files of <dir>
+#     image-keeper-dockerd status                    the copies and their images (exit 1 if one is behind)
+#     image-keeper-dockerd test                      send a test message to Telegram
+#     image-keeper-dockerd version
 #
-# image-keeper-dockerd-restore.timer runs "ensure --all" at boot and every minute, so a lost image is
-# back within a minute even when the container is down; it also brings back the image of the container.
-# Settings: /etc/container-notify.env (if it exists: one bot for both), then /etc/image-keeper-dockerd.env
-# on top of it - the same two files the container reads. IMAGE_KEEPER_ENV=<file>: only that file.
-# Logs: journalctl -t image-keeper-dockerd
+#   image-keeper-dockerd-restore.timer runs "ensure --all" at boot and every minute, so a lost image is
+#   back within a minute even when the container is down; it also brings back the image of the container.
+#   Settings: /etc/container-notify.env (if it exists: one bot for both), then /etc/image-keeper-dockerd.env
+#   on top of it - the same two files the container reads. IMAGE_KEEPER_ENV=<file>: only that file.
+#   Logs: journalctl -t image-keeper-dockerd
+# RU: image-keeper-dockerd (скрипт на хосте): загружает пропавшие локальные образы Docker из их копий.
+#   Копии сохраняет контейнер image-keeper-dockerd, этот скрипт их только читает.
+#
+#     image-keeper-dockerd ensure --all              все пропавшие образы, у которых есть копия -> загрузить
+#     image-keeper-dockerd ensure <образ>...         только эти образы (для ExecStartPre= ваших юнитов)
+#     image-keeper-dockerd ensure --compose <папка>  образы, названные в compose-файлах папки
+#     image-keeper-dockerd status                    копии и их образы (код 1, если какая-то копия отстала)
+#     image-keeper-dockerd test                      отправить пробное сообщение в Telegram
+#     image-keeper-dockerd version
+#
+#   image-keeper-dockerd-restore.timer запускает "ensure --all" при загрузке и каждую минуту, поэтому пропавший образ
+#   возвращается за минуту, даже если контейнер не запущен; образ самого контейнера тоже возвращается.
+#   Настройки: /etc/container-notify.env (если есть: один бот на двоих), затем поверх него
+#   /etc/image-keeper-dockerd.env - те же два файла читает контейнер. IMAGE_KEEPER_ENV=<файл>: только этот файл.
+#   Журнал: journalctl -t image-keeper-dockerd
 set -uo pipefail
-# bash 5.2+: otherwise "&" in ${x//a/b} means "the matched text" and html() turns "<" into "<lt;"
-# (Telegram then refuses the whole message).
+# EN: bash 5.2+: otherwise "&" in ${x//a/b} means "the matched text" and html() turns "<" into "<lt;"
+#   (Telegram then refuses the whole message).
+# RU: bash 5.2+: иначе "&" в ${x//a/b} означает "найденный текст", и html() превращает "<" в "<lt;"
+#   (тогда Telegram отклоняет всё сообщение).
 shopt -u patsub_replacement 2>/dev/null || true
 
 VERSION=1.0.2
@@ -24,14 +41,16 @@ NAME=image-keeper-dockerd
 SHARED_ENV=/etc/container-notify.env
 ENV_FILE="${IMAGE_KEEPER_ENV:-/etc/image-keeper-dockerd.env}"
 
-# Settings come only from the settings files, never from the environment of the unit that starts.
+# EN: Settings come only from the settings files, never from the environment of the unit that starts.
+# RU: Настройки берутся только из файлов настроек, а не из окружения запускаемого юнита.
 SETTINGS=(TG_BOT_TOKEN TG_CHAT_ID TG_THREAD_ID TG_API_URL HOST_LABEL UI_LANG KEEP_REGEX ALERT_REPEAT_HOURS
           LOCK_WAIT KEEP_DIR STATE_DIR LOCK_FILE)
 unset "${SETTINGS[@]}"
 
 now() { printf '%(%s)T' -1; }
 
-# Under systemd stdout already goes to the journal, so there it is logger only. In a terminal: also stderr.
+# EN: Under systemd stdout already goes to the journal, so there it is logger only. In a terminal: also stderr.
+# RU: Под systemd stdout и так попадает в журнал, поэтому там пишем только через logger. В терминале: ещё и в stderr.
 log() {
   if command -v logger >/dev/null 2>&1; then
     logger -t "$NAME" -- "$*" 2>/dev/null || true
@@ -40,12 +59,16 @@ log() {
   printf '%s\n' "$*" >&2
 }
 
-# A settings file holds plain KEY=value lines, the same that docker --env-file reads: nothing in it
-# is run, and only the keys above are taken. One pair of quotes around a value is dropped. The file
-# holds the bot token, so it must belong to root (or to the user who runs the script) and nobody
-# else may write to it.
+# EN: A settings file holds plain KEY=value lines, the same that docker --env-file reads: nothing in it
+#   is run, and only the keys above are taken. One pair of quotes around a value is dropped. The file
+#   holds the bot token, so it must belong to root (or to the user who runs the script) and nobody
+#   else may write to it.
+# RU: Файл настроек - простые строки KEY=value, такие же читает docker --env-file: ничего из него
+#   не выполняется, берутся только ключи из списка выше. Одна пара кавычек вокруг значения убирается. В файле
+#   лежит токен бота, поэтому он должен принадлежать root (или пользователю, который запускает скрипт),
+#   и больше никто не должен иметь права на запись.
 SETTINGS_FILES=
-load_settings() {   # load_settings <file>
+load_settings() {   # load_settings <file> · load_settings <файл>
   local f="$1" owner mode line key value
   [[ -e "$f" ]] || return 0
   [[ -f "$f" && -r "$f" ]] || { log "can't read $f: its settings are ignored"; return 0; }
@@ -82,7 +105,9 @@ HOST_LABEL="${HOST_LABEL:-$(uname -n)}"
 UI_LANG="${UI_LANG:-en}"
 TG_API_URL="${TG_API_URL:-https://api.telegram.org}"
 
-num() {   # num <variable> <default>: a whole number or the default
+# EN: num <variable> <default>: a whole number or the default
+# RU: num <переменная> <по умолчанию>: целое число или значение по умолчанию
+num() {
   [[ "${!1}" =~ ^[0-9]+$ ]] && return 0
   log "$1 must be a whole number, using $2"
   printf -v "$1" '%s' "$2"
@@ -90,16 +115,21 @@ num() {   # num <variable> <default>: a whole number or the default
 num ALERT_REPEAT_HOURS 24
 num LOCK_WAIT 80
 
-t()    { if [[ "$UI_LANG" == ru ]]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }   # EN RU
+# EN: arguments: EN RU
+# RU: аргументы: EN RU
+t()    { if [[ "$UI_LANG" == ru ]]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
 html() { local s="${1//&/&amp;}"; s="${s//</&lt;}"; printf '%s' "${s//>/&gt;}"; }
 
 # ---------------------------------------------------------------------------
-# Telegram: optional. Without TG_BOT_TOKEN and TG_CHAT_ID nothing is sent.
+# EN: Telegram: optional. Without TG_BOT_TOKEN and TG_CHAT_ID nothing is sent.
+# RU: Telegram: необязательно. Без TG_BOT_TOKEN и TG_CHAT_ID ничего не отправляется.
 # ---------------------------------------------------------------------------
 tg_ready() { [[ -n "${TG_BOT_TOKEN:-}" && -n "${TG_CHAT_ID:-}" ]]; }
 
-# tg_post <loud 0|1> <html>: one try, at most 10 s (at boot the network may not be up yet).
-# The token goes to curl through stdin, so it is not in the process list.
+# EN: tg_post <loud 0|1> <html>: one try, at most 10 s (at boot the network may not be up yet).
+#   The token goes to curl through stdin, so it is not in the process list.
+# RU: tg_post <громко 0|1> <html>: одна попытка, не дольше 10 с (при загрузке сети может ещё не быть).
+#   Токен передаётся в curl через stdin, поэтому его нет в списке процессов.
 tg_post() {
   local silent=true http
   [[ "$1" == 1 ]] && silent=false
@@ -114,8 +144,10 @@ tg_post() {
 
 footer() { printf '<i>%s</i>' "$(html "🖥 ${HOST_LABEL} · $NAME")"; }
 
-# notify <loud 0|1> <text>: if Telegram can't be reached now (at boot, for example), the message
-# waits in the outbox; the container sends it on its next pass.
+# EN: notify <loud 0|1> <text>: if Telegram can't be reached now (at boot, for example), the message
+#   waits in the outbox; the container sends it on its next pass.
+# RU: notify <громко 0|1> <текст>: если Telegram сейчас недоступен (например, при загрузке), сообщение
+#   ждёт в папке outbox; контейнер отправит его при следующем проходе.
 notify() {
   tg_ready || return 0
   local text
@@ -124,10 +156,13 @@ notify() {
   queue "$1" "$text"$'\n'"<i>⏳ $(t "sent late, it happened at" "отправлено позже, событие в") $(date '+%F %H:%M')</i>"
 }
 
-# The outbox is in the copies folder, which the container can write to as well. So the file is
-# written from inside that folder (cd -P, then a check of where we really are) and never over an
-# existing name: a link put there can't send it anywhere else.
-queue() {   # queue <loud 0|1> <html>
+# EN: The outbox is in the copies folder, which the container can write to as well. So the file is
+#   written from inside that folder (cd -P, then a check of where we really are) and never over an
+#   existing name: a link put there can't send it anywhere else.
+# RU: Папка outbox лежит в папке копий, куда может писать и контейнер. Поэтому файл создаётся
+#   изнутри этой папки (cd -P, затем проверка, где мы на самом деле) и никогда не пишется поверх
+#   существующего имени: подложенная там ссылка не уведёт его в другое место.
+queue() {   # queue <loud 0|1> <html> · queue <громко 0|1> <html>
   local name rc
   name="$(date +%s%N)-$$.msg"
   (
@@ -146,10 +181,13 @@ queue() {   # queue <loud 0|1> <html>
   esac
 }
 
-# Alerts: a loud message once, then again every ALERT_REPEAT_HOURS while it is still true
-# (0 = never again), and one quiet message when it is over. State: $STATE_DIR/<key>, a folder only
-# root can write to (/run: it starts empty after a reboot, so a load that still fails is told again).
-raise() {   # raise <key> <text>
+# EN: Alerts: a loud message once, then again every ALERT_REPEAT_HOURS while it is still true
+#   (0 = never again), and one quiet message when it is over. State: $STATE_DIR/<key>, a folder only
+#   root can write to (/run: it starts empty after a reboot, so a load that still fails is told again).
+# RU: Алерты: громкое сообщение один раз, затем снова каждые ALERT_REPEAT_HOURS, пока проблема остаётся
+#   (0 = не повторять), и одно тихое, когда она прошла. Состояние: $STATE_DIR/<ключ>, в эту папку пишет только
+#   root (/run: после перезагрузки она пустая, поэтому о загрузке, которая всё ещё не удаётся, скажем снова).
+raise() {   # raise <key> <text> · raise <ключ> <текст>
   local f="$STATE_DIR/$1" last=0
   if [[ -f "$f" ]]; then
     last=$(<"$f"); [[ "$last" =~ ^[0-9]+$ ]] || last=0
@@ -160,7 +198,7 @@ raise() {   # raise <key> <text>
   notify 1 "$2"
 }
 
-resolve() {   # resolve <key> <text>
+resolve() {   # resolve <key> <text> · resolve <ключ> <текст>
   local f="$STATE_DIR/$1"
   [[ -f "$f" ]] || return 0
   rm -f -- "$f"
@@ -168,12 +206,14 @@ resolve() {   # resolve <key> <text>
 }
 
 # ---------------------------------------------------------------------------
-# Names, images and copies
+# Names, images and copies · Имена, образы и копии
 # ---------------------------------------------------------------------------
 NAME_RE='^[A-Za-z0-9][A-Za-z0-9._/:-]*$'
 
-# The tag Docker lists: no tag means :latest, docker.io/library/ and docker.io/ are dropped.
-# localhost/web -> localhost/web:latest, docker.io/library/app:2 -> app:2
+# EN: The tag Docker lists: no tag means :latest, docker.io/library/ and docker.io/ are dropped.
+#   localhost/web -> localhost/web:latest, docker.io/library/app:2 -> app:2
+# RU: Тег, который показывает Docker: без тега значит :latest, docker.io/library/ и docker.io/ отбрасываются.
+#   localhost/web -> localhost/web:latest, docker.io/library/app:2 -> app:2
 lookup_name() {
   local n="$1" p
   for p in docker.io/library/ index.docker.io/library/ docker.io/ index.docker.io/; do
@@ -182,8 +222,10 @@ lookup_name() {
   if [[ "${n##*/}" == *:* ]]; then printf '%s' "$n"; else printf '%s:latest' "$n"; fi
 }
 
-# The full reference containerd writes into index.json: app:2 -> docker.io/library/app:2,
-# me/app:2 -> docker.io/me/app:2, localhost/app:2 and registry.example.org/app:2 stay as they are.
+# EN: The full reference containerd writes into index.json: app:2 -> docker.io/library/app:2,
+#   me/app:2 -> docker.io/me/app:2, localhost/app:2 and registry.example.org/app:2 stay as they are.
+# RU: Полное имя, которое containerd пишет в index.json: app:2 -> docker.io/library/app:2,
+#   me/app:2 -> docker.io/me/app:2, localhost/app:2 и registry.example.org/app:2 остаются как есть.
 full_ref() {
   local n="$1" first="${1%%/*}"
   if [[ "$n" != */* ]]; then printf 'docker.io/library/%s' "$n"
@@ -191,34 +233,43 @@ full_ref() {
   else printf '%s' "$n"; fi
 }
 
-# localhost/web:1.2 -> $KEEP_DIR/localhost_web_1.2 (+ .tar.zst, + .name, + .id), as the container writes it
+# EN: localhost/web:1.2 -> $KEEP_DIR/localhost_web_1.2 (+ .tar.zst, + .name, + .id), as the container writes it
+# RU: localhost/web:1.2 -> $KEEP_DIR/localhost_web_1.2 (+ .tar.zst, + .name, + .id), как их пишет контейнер
 copy_base() { local s="${1//\//_}"; printf '%s/%s' "$KEEP_DIR" "${s//:/_}"; }
 
-# keep_this <image>: a local image we look after; not name@sha256:..., which has no tag to load it back under.
+# EN: keep_this <image>: a local image we look after; not name@sha256:..., which has no tag to load it back under.
+# RU: keep_this <образ>: локальный образ, за которым мы следим; не name@sha256:..., у него нет тега для обратной загрузки.
 keep_this() {
   [[ -n "$1" && "$1" != *@* && "$1" != *'$'* && "$1" =~ $NAME_RE && "$1" =~ $KEEP_REGEX ]]
 }
 
 present() { docker image inspect --format '{{.Id}}' "$1" >/dev/null 2>&1; }
 
-lock() {   # lock <seconds to wait>
+lock() {   # lock <seconds to wait> · lock <сколько секунд ждать>
   { exec 9>"$LOCK_FILE"; } 2>/dev/null || { log "can't open the lock file $LOCK_FILE"; return 1; }
   flock -w "$1" 9
 }
 
-# archive_ok <archive.tar> <name>: the archive holds exactly one image, under this one name, in the form
-# docker save writes (OCI layout with manifest.json, Docker 25 and later, or the older form). Nothing in
-# it may name another image: docker load would tag every name it finds, in manifest.json, index.json
-# or repositories. Only ASCII is taken, so no key can be spelled in another way.
+# EN: archive_ok <archive.tar> <name>: the archive holds exactly one image, under this one name, in the form
+#   docker save writes (OCI layout with manifest.json, Docker 25 and later, or the older form). Nothing in
+#   it may name another image: docker load would tag every name it finds, in manifest.json, index.json
+#   or repositories. Only ASCII is taken, so no key can be spelled in another way.
+# RU: archive_ok <архив.tar> <имя>: в архиве ровно один образ, ровно под этим одним именем, в том виде, который
+#   пишет docker save (OCI layout с manifest.json, Docker 25 и новее, или старый вид). Ничто в архиве
+#   не должно называть другой образ: docker load поставил бы все имена, которые найдёт, в manifest.json, index.json
+#   или repositories. Принимается только ASCII, чтобы ключ нельзя было записать по-другому.
 archive_ok() {
   local tar="$1" want="$2" ref tag list m idx repos q='"([^"\\]*)"' h='[0-9a-f]{64}' layer re LC_ALL=C
   ref=$(full_ref "$want"); tag="${want##*:}"
   list=$(tar -tf "$tar" 2>/dev/null) || return 1
-  # every entry must be one docker save writes
+  # EN: every entry must be one docker save writes
+  # RU: каждая запись должна быть такой, какую пишет docker save
   re="^(\./)?(blobs/|blobs/sha256/|blobs/sha256/$h|index\.json|manifest\.json|oci-layout|repositories|$h\.json|$h/|$h/(layer\.tar|VERSION|json))$"
   while IFS= read -r m; do [[ "$m" =~ $re ]] || return 1; done <<<"$list"
   [[ "$(grep -cxE '(\./)?manifest\.json' <<<"$list")" == 1 ]] || return 1
-  for m in index.json repositories oci-layout; do      # a second entry with the same name would win in tar
+  # EN: a second entry with the same name would win in tar
+  # RU: вторая запись с тем же именем победила бы в tar
+  for m in index.json repositories oci-layout; do
     (( $(grep -cxE "(\./)?${m//./\\.}" <<<"$list") <= 1 )) || return 1
   done
 
@@ -231,8 +282,11 @@ archive_ok() {
 
   if grep -qxE '(\./)?index\.json' <<<"$list"; then
     idx=$(tar -xOf "$tar" "$(grep -xE '(\./)?index\.json' <<<"$list" | head -1)" 2>/dev/null | tr -d ' \t\r\n') || return 1
-    [[ -n "$idx" && "$idx" != *[![:print:]]* && "$idx" != *\\* ]] || return 1    # no \u escapes in keys
-    # one manifest, and every name-like annotation names this image
+    # EN: no \u escapes in keys
+    # RU: без \u-последовательностей в ключах
+    [[ -n "$idx" && "$idx" != *[![:print:]]* && "$idx" != *\\* ]] || return 1
+    # EN: one manifest, and every name-like annotation names this image
+    # RU: один манифест, и каждая аннотация, похожая на имя, называет этот образ
     [[ "$(grep -o '"digest":' <<<"$idx" | wc -l)" == 1 ]] || return 1
     while IFS= read -r m; do
       [[ -n "$m" ]] || continue
@@ -253,9 +307,12 @@ archive_ok() {
   return 0
 }
 
-# load_copy <copy.tar.zst> <name>: the copies folder can be written by the container too, so a copy
-# is not loaded as it is: it is unpacked into a folder only root can open, and loaded only if it
-# holds exactly the image that is asked for.
+# EN: load_copy <copy.tar.zst> <name>: the copies folder can be written by the container too, so a copy
+#   is not loaded as it is: it is unpacked into a folder only root can open, and loaded only if it
+#   holds exactly the image that is asked for.
+# RU: load_copy <копия.tar.zst> <имя>: в папку копий может писать и контейнер, поэтому копия
+#   не загружается как есть: она распаковывается в папку, которую может открыть только root, и загружается,
+#   только если в ней ровно тот образ, который запрошен.
 load_copy() {
   local copy="$1" want="$2" tmp rc=1
   [[ -f "$copy" && ! -L "$copy" ]] || return 1
@@ -271,7 +328,8 @@ load_copy() {
   return $rc
 }
 
-# ensure_one <image> <quiet 0|1>: 0 = there or loaded, 1 = gone and could not be loaded
+# EN: ensure_one <image> <quiet 0|1>: 0 = there or loaded, 1 = gone and could not be loaded
+# RU: ensure_one <образ> <тихо 0|1>: 0 = есть или загружен, 1 = пропал и не загрузился
 ensure_one() {
   local img want b when key
   img="$1"
@@ -284,16 +342,18 @@ ensure_one() {
   fi
   b=$(copy_base "$want")
   if [[ ! -f "$b.tar.zst" ]]; then
-    (( $2 )) && return 0      # --all: only images that have a copy
+    (( $2 )) && return 0      # --all: only images that have a copy · --all: только образы, у которых есть копия
     log "ERROR no image $want and no copy of it"
     raise "$key" "$(t "❌ $want is missing and there is no copy. Rebuild the image." \
                       "❌ $want нет, и копии нет. Пересоберите образ.")"
     return 1
   fi
-  # Units with the same image wait for each other here. A load counts towards TimeoutStartSec of a
-  # unit that calls this (90 s by default), so the wait is shorter than that; see LOCK_WAIT.
+  # EN: Units with the same image wait for each other here. A load counts towards TimeoutStartSec of a
+  #   unit that calls this (90 s by default), so the wait is shorter than that; see LOCK_WAIT.
+  # RU: Юниты с одним образом ждут здесь друг друга. Загрузка идёт в счёт TimeoutStartSec
+  #   юнита, который это вызывает (по умолчанию 90 с), поэтому ожидание короче; см. LOCK_WAIT.
   lock "$LOCK_WAIT" || true
-  present "$want" && return 0          # loaded by another run meanwhile
+  present "$want" && return 0          # loaded by another run meanwhile · за это время его загрузил другой запуск
   when=$(date -r "$b.tar.zst" '+%F %H:%M')
   if load_copy "$b.tar.zst" "$want" && present "$want"; then
     log "image $want was missing, loaded from the copy of $when"
@@ -308,7 +368,9 @@ ensure_one() {
   return 1
 }
 
-copy_names() {   # the names of all copies, from the .name files the container writes
+# EN: the names of all copies, from the .name files the container writes
+# RU: имена всех копий, из файлов .name, которые пишет контейнер
+copy_names() {
   local f n
   for f in "$KEEP_DIR"/*.name; do
     [[ -f "$f" && ! -L "$f" ]] || continue
@@ -317,7 +379,9 @@ copy_names() {   # the names of all copies, from the .name files the container w
   done
 }
 
-compose_images() {   # compose_images <dir>: "image:" values of the compose files there (no ${variables})
+# EN: compose_images <dir>: "image:" values of the compose files there (no ${variables})
+# RU: compose_images <папка>: значения "image:" из compose-файлов в ней (без ${переменных})
+compose_images() {
   local f
   find "$1" -maxdepth 3 \( -name '.*' -o -name node_modules \) -prune -o -type f \
     -regextype posix-extended -regex '.*/(docker-)?compose([.-][A-Za-z0-9_.-]+)?\.ya?ml' -print 2>/dev/null |
@@ -372,7 +436,8 @@ cmd_test() {
 }
 
 usage() {
-  sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+  local l=EN; [[ "$UI_LANG" == ru ]] && l=RU
+  awk -v l="$l:" 'NR > 1 && !/^#/ {exit} /^# (EN|RU): / {on = $2 == l; sub(/(EN|RU): /, "")} on {sub(/^# ?/, ""); print}' "$0"
   exit "$1"
 }
 

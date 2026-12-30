@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
-# A fake docker for the tests: an image is a file in $FAKE_STORE that holds its ID.
-# Only what the host script uses: image inspect --format '{{.Id}}' IMAGE / load -q -i ARCHIVE.
-# An archive is a real tar as docker save writes it; the ID is the hex of "Config" in manifest.json.
-# Like the real docker load, it tags every name it finds: RepoTags in manifest.json, the name
-# annotations in index.json and the names in repositories, and it reads keys without regard to case
-# and with JSON escapes (as Go does), so a weak check in the host script shows up in the tests.
+# EN: A fake docker for the tests: an image is a file in $FAKE_STORE that holds its ID.
+#   Only what the host script uses: image inspect --format '{{.Id}}' IMAGE / load -q -i ARCHIVE.
+#   An archive is a real tar as docker save writes it; the ID is the hex of "Config" in manifest.json.
+#   Like the real docker load, it tags every name it finds: RepoTags in manifest.json, the name
+#   annotations in index.json and the names in repositories, and it reads keys without regard to case
+#   and with JSON escapes (as Go does), so a weak check in the host script shows up in the tests.
+# RU: Поддельный docker для тестов: образ - это файл в $FAKE_STORE, в котором лежит его ID.
+#   Только то, что использует скрипт на хосте: image inspect --format '{{.Id}}' IMAGE / load -q -i ARCHIVE.
+#   Архив - настоящий tar, как его пишет docker save; ID - это hex из "Config" в manifest.json.
+#   Как и настоящий docker load, ставит все имена, которые нашёл: RepoTags в manifest.json, аннотации
+#   с именами в index.json и имена в repositories, и читает ключи без учёта регистра
+#   и с JSON-последовательностями (как Go), поэтому слабая проверка в скрипте на хосте видна в тестах.
 set -uo pipefail
 store="${FAKE_STORE:?FAKE_STORE is not set}"
 full() {

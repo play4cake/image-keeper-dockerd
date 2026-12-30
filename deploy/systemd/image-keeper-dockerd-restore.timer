@@ -1,4 +1,5 @@
-# image-keeper-dockerd: "ensure --all" soon after boot and then every minute.
+# EN: image-keeper-dockerd: "ensure --all" soon after boot and then every minute.
+# RU: image-keeper-dockerd: "ensure --all" вскоре после загрузки и затем каждую минуту.
 [Unit]
 Description=image-keeper-dockerd: look for lost Docker images every minute
 
