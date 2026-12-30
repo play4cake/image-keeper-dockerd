@@ -71,7 +71,7 @@ A small service in a container saves the copies (it reads Docker through its own
 
 - **Which images.** The service keeps an image if it matches `KEEP_REGEX` (by default `^localhost/`) and something needs it: an `image:` line in a compose file under `COMPOSE_ROOT` (`/opt` by default, three levels deep), a container (running or stopped), or `KEEP_IMAGES`.
   - Every minute it asks Docker for the list of images. Each kept image with a new ID is saved again: `docker save` through the API, `zstd`, then an atomic rename.
-  - Copies of images that nothing needs any more are removed. If nothing is found at all, nothing is removed: that more likely means the folder is being rewritten right now.
+  - Copies of images that nothing needs any more are removed. If nothing is found at all, nothing is removed: that more likely means the folder is being rewritten right now. If a compose file or a folder can't be read, the copies of the images it named stay.
 - **The proxy** is a second container from the same image.
   - It has no network at all and listens on a unix socket in a volume that only the service mounts.
   - It passes on five `GET` requests: the list of images, the list of containers (`containers/json?all=1`), `save` of one image, `_ping` and `version`. Everything else gets 403 and never reaches Docker: the service can't start, stop, delete or inspect anything.
@@ -162,7 +162,7 @@ Keep the folder: the compose project runs from it.
 **Ready image.** Each release is also published to the GitHub Container Registry: `ghcr.io/play4cake/image-keeper-dockerd:<version>` (and `:latest`). No login is needed. The installer still builds its own copy from the source. To run the ready image with the same `compose.yaml` instead:
 
 ```sh
-export IK_IMAGE=ghcr.io/play4cake/image-keeper-dockerd IK_TAG=1.0.1
+export IK_IMAGE=ghcr.io/play4cake/image-keeper-dockerd IK_TAG=1.0.2
 sudo -E HOSTNAME=$(uname -n) docker compose -p image-keeper-dockerd pull
 sudo -E HOSTNAME=$(uname -n) docker compose -p image-keeper-dockerd up -d --no-build
 ```
@@ -172,7 +172,7 @@ Then install the host script and the timer as in [Other ways to run it](#en-othe
 **Signed image.** Since 1.0.1 every published image carries a signed build provenance attestation (SLSA): it proves that the image was built by this repository's release workflow from the tagged commit. Check it with GitHub CLI:
 
 ```sh
-gh attestation verify oci://ghcr.io/play4cake/image-keeper-dockerd:1.0.1 \
+gh attestation verify oci://ghcr.io/play4cake/image-keeper-dockerd:1.0.2 \
   --repo play4cake/image-keeper-dockerd
 ```
 
@@ -387,7 +387,7 @@ image-keeper-dockerd хранит на диске копию каждого та
 
 - **Какие образы.** Сервис хранит образ, если имя подходит под `KEEP_REGEX` (по умолчанию `^localhost/`) и образ кому-то нужен: строка `image:` в compose-файле внутри `COMPOSE_ROOT` (по умолчанию `/opt`, до трёх уровней вложенности), контейнер (работающий или остановленный) или `KEEP_IMAGES`.
   - Раз в минуту сервис спрашивает у Docker список образов. Каждый нужный образ с новым ID сохраняется заново: `docker save` через API, `zstd`, затем атомарное переименование.
-  - Копии образов, которые больше не нужны, удаляются. Если не найдено вообще ничего, ничего и не удаляется: скорее всего, папку прямо сейчас переписывают.
+  - Копии образов, которые больше не нужны, удаляются. Если не найдено вообще ничего, ничего и не удаляется: скорее всего, папку прямо сейчас переписывают. Если compose-файл или папка не читаются, копии названных там образов остаются.
 - **Прокси** работает вторым контейнером из того же образа.
   - Сети у него нет совсем: он слушает unix-сокет в томе, который подключён только к сервису.
   - Он пропускает пять запросов `GET`: список образов, список контейнеров (`containers/json?all=1`), `save` одного образа, `_ping` и `version`. Всё остальное получает 403 и до Docker не доходит: сервис не может ничего запустить, остановить, удалить или посмотреть подробно.
@@ -478,7 +478,7 @@ sudo COMPOSE_ROOT=/srv ./install.sh
 **Готовый образ.** Каждый релиз публикуется и в GitHub Container Registry: `ghcr.io/play4cake/image-keeper-dockerd:<версия>` (и `:latest`). Входить в реестр не нужно. Установщик по-прежнему собирает образ сам из исходников. Чтобы вместо этого запустить готовый образ с тем же `compose.yaml`:
 
 ```sh
-export IK_IMAGE=ghcr.io/play4cake/image-keeper-dockerd IK_TAG=1.0.1
+export IK_IMAGE=ghcr.io/play4cake/image-keeper-dockerd IK_TAG=1.0.2
 sudo -E HOSTNAME=$(uname -n) docker compose -p image-keeper-dockerd pull
 sudo -E HOSTNAME=$(uname -n) docker compose -p image-keeper-dockerd up -d --no-build
 ```
@@ -488,7 +488,7 @@ sudo -E HOSTNAME=$(uname -n) docker compose -p image-keeper-dockerd up -d --no-b
 **Подпись образа.** Начиная с 1.0.1 у каждого опубликованного образа есть подписанная аттестация происхождения сборки (SLSA): она подтверждает, что образ собран процессом релиза этого репозитория из коммита с тегом. Проверка через GitHub CLI:
 
 ```sh
-gh attestation verify oci://ghcr.io/play4cake/image-keeper-dockerd:1.0.1 \
+gh attestation verify oci://ghcr.io/play4cake/image-keeper-dockerd:1.0.2 \
   --repo play4cake/image-keeper-dockerd
 ```
 

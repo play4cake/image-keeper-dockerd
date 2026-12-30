@@ -19,7 +19,7 @@ set -uo pipefail
 # (Telegram then refuses the whole message).
 shopt -u patsub_replacement 2>/dev/null || true
 
-VERSION=1.0.1
+VERSION=1.0.2
 NAME=image-keeper-dockerd
 SHARED_ENV=/etc/container-notify.env
 ENV_FILE="${IMAGE_KEEPER_ENV:-/etc/image-keeper-dockerd.env}"

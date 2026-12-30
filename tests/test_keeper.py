@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 import urllib.parse
 import urllib.request
 
@@ -368,6 +369,103 @@ class TestSave(Base):
         self.drop("web")
         self.keeper.run_once()
         self.assertTrue(os.path.exists(self.copy("localhost/web:1") + ".tar.zst"))
+
+    def test_copies_stay_while_a_file_that_named_them_cannot_be_read(self):
+        self.docker.images = {"localhost/web:1": "w1", "localhost/api:1": "a1", "localhost/old:1": "o1"}
+        for name in ("web", "api", "old"):
+            self.unit(name, f"localhost/{name}:1")
+        self.keeper.run_once()
+        path = os.path.join(self.stacks, "api", "compose.yaml")
+        os.remove(path)
+        os.symlink("/nonexistent/file", path)     # unreadable for root too, unlike chmod
+        self.drop("old")
+        for restarted in (False, True):
+            if restarted:
+                self.make()
+            self.keeper.run_once()
+            self.assertTrue(os.path.exists(self.copy("localhost/api:1") + ".tar.zst"))
+            self.assertTrue(os.path.exists(self.copy("localhost/api:1") + ".id"))
+            # its own file is known and gone, the unreadable one has nothing to do with it
+            self.assertFalse(os.path.exists(self.copy("localhost/old:1") + ".tar.zst"))
+        os.remove(path)
+        self.keeper.run_once()
+        self.assertFalse(os.path.exists(self.copy("localhost/api:1") + ".tar.zst"))
+        self.assertTrue(os.path.exists(self.copy("localhost/web:1") + ".tar.zst"))
+
+    def test_copies_stay_while_a_folder_cannot_be_listed(self):
+        self.docker.images = {"localhost/web:1": "w1", "localhost/api:1": "a1"}
+        self.unit("web", "localhost/web:1")
+        self.unit("api", "localhost/api:1")
+        self.keeper.run_once()
+        folder = os.path.join(self.stacks, "api")
+        real = os.scandir
+
+        def scandir(path="."):
+            if str(path) == folder:
+                raise PermissionError(13, "Permission denied", folder)
+            return real(path)
+
+        with unittest.mock.patch("os.scandir", scandir):
+            self.keeper.run_once()
+            self.assertTrue(os.path.exists(self.copy("localhost/api:1") + ".tar.zst"))
+        self.keeper.run_once()
+        self.assertTrue(os.path.exists(self.copy("localhost/api:1") + ".tar.zst"))
+
+    def test_copies_of_an_older_version_stay_while_something_cannot_be_read(self):
+        self.docker.images = {"localhost/web:1": "w1", "localhost/api:1": "a1"}
+        self.unit("web", "localhost/web:1")
+        self.unit("api", "localhost/api:1")
+        self.keeper.run_once()
+        for content in (None, "{broken", "[]"):    # no record yet, or a damaged one
+            record = os.path.join(self.keep, "sources.json")
+            if os.path.exists(record):
+                os.remove(record)
+            if content is not None:
+                with open(record, "w", encoding="utf-8") as f:
+                    f.write(content)
+            path = os.path.join(self.stacks, "api", "compose.yaml")
+            os.remove(path)
+            os.symlink("/nonexistent/file", path)
+            self.make()
+            self.keeper.run_once()
+            self.assertTrue(os.path.exists(self.copy("localhost/api:1") + ".tar.zst"), content)
+
+    def test_an_unreadable_data_folder_does_not_stop_the_cleanup(self):
+        self.docker.images = {"localhost/web:1": "w1", "localhost/api:1": "a1", "localhost/run:1": "r1"}
+        self.unit("web", "localhost/web:1")
+        self.unit("api", "localhost/api:1")
+        self.docker.containers = ["localhost/run:1"]
+        folder = os.path.join(self.stacks, "web", "pgdata")
+        os.makedirs(folder)
+        real = os.scandir
+
+        def scandir(path="."):
+            if str(path) == folder:
+                raise PermissionError(13, "Permission denied", folder)
+            return real(path)
+
+        with unittest.mock.patch("os.scandir", scandir):
+            self.keeper.run_once()
+            self.drop("api")
+            self.docker.containers = []
+            self.keeper.run_once()
+        self.assertFalse(os.path.exists(self.copy("localhost/api:1") + ".tar.zst"))
+        # no file ever named it, and one place can't be read: not enough to delete it
+        self.assertTrue(os.path.exists(self.copy("localhost/run:1") + ".tar.zst"))
+        self.keeper.run_once()
+        self.assertFalse(os.path.exists(self.copy("localhost/run:1") + ".tar.zst"))
+
+    def test_missing_compose_folder(self):
+        self.docker.images = {"localhost/web:1": "w1", "localhost/one:1": "o1", "localhost/two:1": "t1"}
+        self.unit("web", "localhost/web:1")
+        self.docker.containers = ["localhost/one:1", "localhost/two:1"]
+        self.keeper.run_once()
+        os.rename(self.stacks, self.stacks + ".away")
+        self.docker.containers = ["localhost/one:1"]
+        self.keeper.run_once()
+        self.assertTrue(os.path.exists(self.copy("localhost/web:1") + ".tar.zst"))
+        self.assertFalse(os.path.exists(self.copy("localhost/two:1") + ".tar.zst"))
+        os.rename(self.stacks + ".away", self.stacks)
 
     def test_leftovers_of_a_killed_run_are_removed(self):
         os.makedirs(self.keep)

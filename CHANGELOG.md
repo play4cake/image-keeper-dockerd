@@ -1,7 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.0.2 — 2026-12-30
 
+- Fix: a compose file or a folder that could not be read (a broken link, no permission, a missing mount) was treated as
+  one that names no images, and the copies of its images were deleted. The service now remembers which file each copy
+  comes from (`sources.json` next to the copies) and keeps the copy while that file can't be read. An unreadable data folder
+  next to a compose file does not stop the cleanup of other copies. Reported in #7.
+- An unreadable file or folder is logged once, not in every pass.
 - README: banner, local badges, a diagram, example messages and terminal pictures (`docs/`, rendered by `tools/render-images.sh`).
 - README: the English and Russian parts match, explanations moved out of the code blocks, long paragraphs split.
 
