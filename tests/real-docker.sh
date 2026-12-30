@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
-# End-to-end test on a real host: root, Docker Engine with the compose plugin, systemd, network for two
-# small base images. Use a disposable VM (the GitHub runner is one): it installs image-keeper-dockerd,
-# builds a local image, names it in a compose file, waits for the copy, deletes the image and checks
-# that the restore timer brings it back. Then it removes everything it made.
-#   sudo bash tests/real-docker.sh
+# EN: End-to-end test on a real host: root, Docker Engine with the compose plugin, systemd, network for two
+#   small base images. Use a disposable VM (the GitHub runner is one): it installs image-keeper-dockerd,
+#   builds a local image, names it in a compose file, waits for the copy, deletes the image and checks
+#   that the restore timer brings it back. Then it removes everything it made.
+#     sudo bash tests/real-docker.sh
+# RU: Сквозной тест на настоящем хосте: root, Docker Engine с плагином compose, systemd, сеть для двух
+#   маленьких базовых образов. Берите одноразовую ВМ (runner GitHub как раз такая): он ставит image-keeper-dockerd,
+#   собирает локальный образ, называет его в compose-файле, ждёт копию, удаляет образ и проверяет,
+#   что таймер восстановления его вернул. Затем удаляет всё, что создал.
+#     sudo bash tests/real-docker.sh
 set -Eeuo pipefail
 cd "$(dirname "$0")/.."
 [[ $EUID -eq 0 ]] || { echo "run it as root on a disposable host" >&2; exit 1; }
@@ -43,7 +48,9 @@ for _ in $(seq 120); do [[ -f "$COPY" ]] && break; sleep 1; done
 [[ "$(cat /var/lib/image-keeper-dockerd/localhost_image-keeper-test_1.name)" == "$IMG" ]] || fail "no .name file"
 echo "ok: the container saved the copy"
 
-ask_proxy() {   # ask_proxy <request line>: the status code the proxy answers image-keeper with
+# EN: ask_proxy <request line>: the status code the proxy answers image-keeper with
+# RU: ask_proxy <строка запроса>: код ответа, который прокси даёт image-keeper
+ask_proxy() {
   docker exec image-keeper-dockerd python -c 'import socket, sys
 s = socket.socket(socket.AF_UNIX); s.settimeout(10); s.connect("/proxy/docker.sock")
 s.sendall(sys.argv[1].encode() + b"\r\nHost: x\r\n\r\n"); print(s.recv(64).split()[1].decode())' "$1"

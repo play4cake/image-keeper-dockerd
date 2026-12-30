@@ -1,4 +1,6 @@
-"""The container part against a fake Docker API and a fake Bot API. Needs the zstd program."""
+"""EN: The container part against a fake Docker API and a fake Bot API. Needs the zstd program.
+RU: Часть в контейнере с поддельным Docker API и поддельным Bot API. Нужна программа zstd.
+"""
 
 import http.server
 import json
@@ -21,18 +23,23 @@ from image_keeper.notify import Notifier
 from image_keeper.docker import Api
 from image_keeper.web import serve
 
-# The warnings the service logs on purpose here would look like real errors in the output of the image build.
+# EN: The warnings the service logs on purpose here would look like real errors in the output of the image build.
+# RU: Предупреждения, которые сервис здесь пишет нарочно, выглядели бы в выводе сборки образа как настоящие ошибки.
 logging.getLogger("image-keeper").addHandler(logging.NullHandler())
 
 
 class FakeDocker:
-    """GET /images/json, /containers/json?all=1 and /images/{name}/get, like the Docker Engine API."""
+    """EN: GET /images/json, /containers/json?all=1 and /images/{name}/get, like the Docker Engine API.
+    RU: GET /images/json, /containers/json?all=1 и /images/{name}/get, как в Docker Engine API.
+    """
 
     def __init__(self):
-        self.images = {}          # tag -> id
-        self.containers = []      # the "Image" field of each container
-        self.exports = []         # names asked for
-        self.fail_export = 0      # HTTP code to answer exports with, 0 = normal
+        self.images = {}          # tag -> id · тег -> id
+        self.containers = []      # the "Image" field of each container · поле "Image" каждого контейнера
+        self.exports = []         # names asked for · запрошенные имена
+        # EN: HTTP code to answer exports with, 0 = normal
+        # RU: код HTTP в ответ на выгрузку, 0 = как обычно
+        self.fail_export = 0
         self.down = False
         fake = self
 
@@ -60,7 +67,8 @@ class FakeDocker:
                     self.end_headers()
                     self.wfile.write(body)
                     return
-                # Plain string checks instead of a regex: no backtracking on long paths (CodeQL py/polynomial-redos).
+                # EN: Plain string checks instead of a regex: no backtracking on long paths (CodeQL py/polynomial-redos).
+                # RU: Простые проверки строк вместо регулярного выражения: нет перебора на длинных путях (CodeQL py/polynomial-redos).
                 prefix, suffix = "/images/", "/get"
                 if path.startswith(prefix) and path.endswith(suffix) and len(path) > len(prefix) + len(suffix):
                     name = path[len(prefix):-len(suffix)]
@@ -92,7 +100,7 @@ class FakeDocker:
 
 class FakeTelegram:
     def __init__(self):
-        self.messages = []        # (loud, text)
+        self.messages = []        # (loud, text) · (громко, текст)
         self.down = False
         fake = self
 
@@ -154,7 +162,9 @@ class Base(unittest.TestCase):
         self.keeper = Keeper(self.cfg, Api(self.cfg.api_url, timeout=5), self.notifier, clock=lambda: self.now)
 
     def unit(self, name, image, file="compose.yaml"):
-        """A compose project <name> with one service that uses <image>."""
+        """EN: A compose project <name> with one service that uses <image>.
+        RU: Compose-проект <name> с одним сервисом, который использует <image>.
+        """
         path = os.path.join(self.stacks, name, file)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
@@ -242,10 +252,12 @@ class TestSave(Base):
         self.assertFalse(os.path.exists(self.copy("nginx:1") + ".tar.zst"))
         self.assertFalse(os.path.exists(self.copy("localhost/hidden:1") + ".tar.zst"))
         self.assertEqual(self.copy_id("localhost/web:1"), "w1")
-        # localhost/gone:1 is in KEEP_IMAGES but there is no such image and no copy: one warning
+        # EN: localhost/gone:1 is in KEEP_IMAGES but there is no such image and no copy: one warning
+        # RU: localhost/gone:1 есть в KEEP_IMAGES, но нет ни такого образа, ни копии: одно предупреждение
         self.assertEqual(len(self.tg.messages), 1)
         self.assertIn("localhost/gone:1 is needed", self.tg.texts())
-        # the copy is the exported archive, compressed with zstd
+        # EN: the copy is the exported archive, compressed with zstd
+        # RU: копия - это выгруженный архив, сжатый zstd
         raw = subprocess.run(["zstd", "-dc", self.copy("localhost/web:1") + ".tar.zst"], capture_output=True, check=True).stdout
         self.assertEqual(raw, b"ARCHIVE localhost/web:1 w1\n" * 1000)
 
@@ -263,8 +275,12 @@ class TestSave(Base):
         self.unit("two", "localhost/a_b:1")
         self.keeper.run_once()
         self.keeper.run_once()
-        self.assertEqual(self.copy_id("localhost/a/b:1"), "ab")      # the first one keeps the file
-        self.assertEqual(self.docker.exports, ["localhost/a/b:1"])   # and the other does not overwrite it
+        # EN: the first one keeps the file
+        # RU: файл остаётся за первым
+        self.assertEqual(self.copy_id("localhost/a/b:1"), "ab")
+        # EN: and the other does not overwrite it
+        # RU: а второй его не перезаписывает
+        self.assertEqual(self.docker.exports, ["localhost/a/b:1"])
         self.assertFalse(self.keeper.images["localhost/a_b:1"]["up_to_date"])
         self.assertEqual(len(self.tg.messages), 1)
         self.assertIn("would share one copy file", self.tg.texts())
@@ -377,7 +393,9 @@ class TestSave(Base):
         self.keeper.run_once()
         path = os.path.join(self.stacks, "api", "compose.yaml")
         os.remove(path)
-        os.symlink("/nonexistent/file", path)     # unreadable for root too, unlike chmod
+        # EN: unreadable for root too, unlike chmod
+        # RU: не читается и для root, в отличие от chmod
+        os.symlink("/nonexistent/file", path)
         self.drop("old")
         for restarted in (False, True):
             if restarted:
@@ -385,7 +403,8 @@ class TestSave(Base):
             self.keeper.run_once()
             self.assertTrue(os.path.exists(self.copy("localhost/api:1") + ".tar.zst"))
             self.assertTrue(os.path.exists(self.copy("localhost/api:1") + ".id"))
-            # its own file is known and gone, the unreadable one has nothing to do with it
+            # EN: its own file is known and gone, the unreadable one has nothing to do with it
+            # RU: его собственный файл известен и удалён, нечитаемый к нему не относится
             self.assertFalse(os.path.exists(self.copy("localhost/old:1") + ".tar.zst"))
         os.remove(path)
         self.keeper.run_once()
@@ -416,7 +435,7 @@ class TestSave(Base):
         self.unit("web", "localhost/web:1")
         self.unit("api", "localhost/api:1")
         self.keeper.run_once()
-        for content in (None, "{broken", "[]"):    # no record yet, or a damaged one
+        for content in (None, "{broken", "[]"):    # no record yet, or a damaged one · записи ещё нет или она повреждена
             record = os.path.join(self.keep, "sources.json")
             if os.path.exists(record):
                 os.remove(record)
@@ -450,7 +469,8 @@ class TestSave(Base):
             self.docker.containers = []
             self.keeper.run_once()
         self.assertFalse(os.path.exists(self.copy("localhost/api:1") + ".tar.zst"))
-        # no file ever named it, and one place can't be read: not enough to delete it
+        # EN: no file ever named it, and one place can't be read: not enough to delete it
+        # RU: ни один файл его не называл, и одно место не читается: этого мало, чтобы удалять
         self.assertTrue(os.path.exists(self.copy("localhost/run:1") + ".tar.zst"))
         self.keeper.run_once()
         self.assertFalse(os.path.exists(self.copy("localhost/run:1") + ".tar.zst"))
@@ -523,7 +543,9 @@ class TestApiAndTelegram(Base):
         self.keeper.run_once()
         self.assertEqual(self.notifier.waiting(), 0)
         texts = [t for _, t in self.tg.messages]
-        self.assertEqual(texts[0], "♻️ web: from the host script")    # the older file goes first
+        # EN: the older file goes first
+        # RU: сначала уходит более старый файл
+        self.assertEqual(texts[0], "♻️ web: from the host script")
         self.assertIn("⏳", texts[1])
         self.assertIn("localhost/lost:1 is needed", texts[1])
 

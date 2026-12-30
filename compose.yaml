@@ -1,16 +1,24 @@
-# image-keeper-dockerd: the service that saves the copies, and its read-only proxy to the Docker socket.
-#   sudo ./install.sh                     builds the image, installs the host script and the restore timer,
-#                                         then starts this file (the same as the line below)
-#   sudo docker compose up -d --build     only the two containers: copies are saved, but nothing loads
-#                                         them back until you install host/ and deploy/systemd/ (README)
-# Settings: /etc/container-notify.env (if it exists) and /etc/image-keeper-dockerd.env on top of it.
-# COMPOSE_ROOT: the folder with your compose files (read only, 3 levels deep), /opt by default.
+# EN: image-keeper-dockerd: the service that saves the copies, and its read-only proxy to the Docker socket.
+#     sudo ./install.sh                     builds the image, installs the host script and the restore timer,
+#                                           then starts this file (the same as the line below)
+#     sudo docker compose up -d --build     only the two containers: copies are saved, but nothing loads
+#                                           them back until you install host/ and deploy/systemd/ (README)
+#   Settings: /etc/container-notify.env (if it exists) and /etc/image-keeper-dockerd.env on top of it.
+#   COMPOSE_ROOT: the folder with your compose files (read only, 3 levels deep), /opt by default.
+# RU: image-keeper-dockerd: сервис, который сохраняет копии, и его прокси к сокету Docker только для чтения.
+#     sudo ./install.sh                     собирает образ, ставит скрипт на хост и таймер восстановления,
+#                                           затем запускает этот файл (то же, что строка ниже)
+#     sudo docker compose up -d --build     только два контейнера: копии сохраняются, но обратно их ничто
+#                                           не загружает, пока вы не поставите host/ и deploy/systemd/ (README)
+#   Настройки: /etc/container-notify.env (если есть) и поверх него /etc/image-keeper-dockerd.env.
+#   COMPOSE_ROOT: папка с вашими compose-файлами (только чтение, 3 уровня вглубь), по умолчанию /opt.
 
 x-common: &common
   build:
     context: .
     dockerfile: Containerfile
-  # IK_IMAGE=ghcr.io/play4cake/image-keeper-dockerd IK_TAG=<version>: the ready image of a release (README)
+  # EN: IK_IMAGE=ghcr.io/play4cake/image-keeper-dockerd IK_TAG=<version>: the ready image of a release (README)
+  # RU: IK_IMAGE=ghcr.io/play4cake/image-keeper-dockerd IK_TAG=<версия>: готовый образ релиза (README)
   image: ${IK_IMAGE:-image-keeper-dockerd}:${IK_TAG:-local}
   restart: unless-stopped
   read_only: true
@@ -25,8 +33,10 @@ services:
     <<: *common
     container_name: image-keeper-dockerd-proxy
     command: ["proxy"]
-    # no network at all: it listens on a unix socket in the volume "proxy", which only the service mounts,
-    # and passes on only GET of /images/json, /containers/json?all=1, /images/<name>/get, /_ping, /version
+    # EN: no network at all: it listens on a unix socket in the volume "proxy", which only the service mounts,
+    #   and passes on only GET of /images/json, /containers/json?all=1, /images/<name>/get, /_ping, /version
+    # RU: сети нет совсем: слушает unix-сокет в томе "proxy", который подключает только сервис,
+    #   и пропускает только GET для /images/json, /containers/json?all=1, /images/<name>/get, /_ping, /version
     network_mode: none
     environment:
       DOCKER_SOCKET: /docker.sock
@@ -47,7 +57,8 @@ services:
   keeper:
     <<: *common
     container_name: image-keeper-dockerd
-    # the host name is the default label in the messages, as in the host script
+    # EN: the host name is the default label in the messages, as in the host script
+    # RU: имя хоста - подпись в сообщениях по умолчанию, как и в скрипте на хосте
     hostname: ${HOSTNAME:-image-keeper-dockerd}
     env_file:
       - path: /etc/container-notify.env
@@ -65,8 +76,10 @@ services:
       - ${COMPOSE_ROOT:-/opt}:/compose:ro
       - proxy:/proxy:ro
     tmpfs: [/tmp]
-    # /health and /metrics: not published; the host can open them on the container address.
-    # To let a Prometheus on this host scrape it, uncomment:
+    # EN: /health and /metrics: not published; the host can open them on the container address.
+    #   To let a Prometheus on this host scrape it, uncomment:
+    # RU: /health и /metrics: не публикуются; хост может открыть их по адресу контейнера.
+    #   Чтобы их опрашивал Prometheus на этом хосте, раскомментируйте:
     # ports:
     #   - "127.0.0.1:9890:9890"
     expose: ["9890"]

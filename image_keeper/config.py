@@ -1,4 +1,6 @@
-"""Settings from environment variables (the container gets them from an env file)."""
+"""EN: Settings from environment variables (the container gets them from an env file).
+RU: Настройки из переменных окружения (контейнер получает их из env-файла).
+"""
 
 import logging
 import os
@@ -11,7 +13,9 @@ DEFAULT_REGEX = r"^localhost/"
 
 
 def _clean(value):
-    """Env files are often written for bash: drop one pair of surrounding quotes."""
+    """EN: Env files are often written for bash: drop one pair of surrounding quotes.
+    RU: Env-файлы часто пишут для bash: убираем одну пару кавычек вокруг значения.
+    """
     value = (value or "").strip()
     if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
         value = value[1:-1]

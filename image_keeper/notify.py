@@ -1,9 +1,15 @@
-"""Telegram messages, the outbox and alert state.
+"""EN: Telegram messages, the outbox and alert state.
 
-The outbox is shared with the host script (host/image-keeper-dockerd): when Telegram can't be reached
-while it loads an image back, it leaves the message there and this service sends it later.
-  KEEP_DIR/.outbox/<unix ns>-<pid>.msg   first line 0|1 (loud), then the ready HTML text
-  KEEP_DIR/.alerts/<key>                 unix time when the alert was last sent (this service only)
+  The outbox is shared with the host script (host/image-keeper-dockerd): when Telegram can't be reached
+  while it loads an image back, it leaves the message there and this service sends it later.
+    KEEP_DIR/.outbox/<unix ns>-<pid>.msg   first line 0|1 (loud), then the ready HTML text
+    KEEP_DIR/.alerts/<key>                 unix time when the alert was last sent (this service only)
+RU: Сообщения Telegram, папка outbox и состояние алертов.
+
+  Папка outbox общая со скриптом на хосте (host/image-keeper-dockerd): если Telegram недоступен,
+  когда скрипт загружает образ обратно, он оставляет сообщение там, а этот сервис отправляет его позже.
+    KEEP_DIR/.outbox/<unix нс>-<pid>.msg   первая строка 0|1 (громко), затем готовый текст HTML
+    KEEP_DIR/.alerts/<ключ>                unix-время последней отправки алерта (только этот сервис)
 """
 
 import glob
@@ -41,7 +47,9 @@ class Notifier:
         return "<i>" + html.escape(f"🖥 {self.cfg.host_label} · image-keeper-dockerd", quote=False) + "</i>"
 
     def post(self, loud, text):
-        """One try, at most 10 s. The token is only in the URL of this request, never in the logs."""
+        """EN: One try, at most 10 s. The token is only in the URL of this request, never in the logs.
+        RU: Одна попытка, не дольше 10 с. Токен есть только в URL этого запроса и никогда не попадает в журнал.
+        """
         fields = {
             "chat_id": self.cfg.tg_chat,
             "text": text,
@@ -110,13 +118,14 @@ class Notifier:
             except OSError:
                 continue
             if not self.post(loud.strip() == "1", body):
-                return  # still offline: next time
+                return  # still offline: next time · сети всё ещё нет: в следующий раз
             try:
                 os.remove(path)
             except OSError:
                 pass
 
-    # --- alerts: loud once, again every ALERT_REPEAT_HOURS while still true, quiet when over ---------
+    # EN: --- alerts: loud once, again every ALERT_REPEAT_HOURS while still true, quiet when over
+    # RU: --- алерты: громко один раз, снова каждые ALERT_REPEAT_HOURS, пока проблема есть, тихо в конце
     def _alert_file(self, key):
         return os.path.join(self.alerts, key)
 
@@ -154,7 +163,9 @@ class Notifier:
         self.notify(False, text)
 
     def forget(self, keep_keys):
-        """Drop the state of save-/lost-/clash- alerts whose image is not needed any more (silently)."""
+        """EN: Drop the state of save-/lost-/clash- alerts whose image is not needed any more (silently).
+        RU: Удалить состояние алертов save-/lost-/clash-, образ которых больше не нужен (без сообщений).
+        """
         paths = []
         for prefix in ("save-", "lost-", "clash-"):
             paths += glob.glob(os.path.join(self.alerts, prefix + "*"))

@@ -1,19 +1,32 @@
 #!/usr/bin/env bash
-# Installs or updates image-keeper-dockerd on this host (root, Docker Engine with the compose plugin):
-#   the image image-keeper-dockerd:<version>     built here (the tests run during the build)
-#   compose.yaml                                 started as the project "image-keeper-dockerd" (the service + its proxy)
-#   host/image-keeper-dockerd                    -> /usr/local/sbin/ (loads lost images back)
-#   deploy/systemd/image-keeper-dockerd-restore.{service,timer} -> /etc/systemd/system/ (at boot and every minute)
-#   settings: /etc/image-keeper-dockerd.env (created if missing), on top of /etc/container-notify.env if that exists
+# EN: Installs or updates image-keeper-dockerd on this host (root, Docker Engine with the compose plugin):
+#     the image image-keeper-dockerd:<version>     built here (the tests run during the build)
+#     compose.yaml                                 started as the project "image-keeper-dockerd" (the service + its proxy)
+#     host/image-keeper-dockerd                    -> /usr/local/sbin/ (loads lost images back)
+#     deploy/systemd/image-keeper-dockerd-restore.{service,timer} -> /etc/systemd/system/ (at boot and every minute)
+#     settings: /etc/image-keeper-dockerd.env (created if missing), on top of /etc/container-notify.env if that exists
 #
-#   sudo ./install.sh                          install or update
-#   sudo COMPOSE_ROOT=/srv ./install.sh        your compose files are under /srv, not /opt
-#   sudo ./install.sh --uninstall              remove the containers, the timer and the script; copies, settings and image stay
-# Keep this folder: the compose project is started from it, and an update is "git pull && sudo ./install.sh".
+#     sudo ./install.sh                          install or update
+#     sudo COMPOSE_ROOT=/srv ./install.sh        your compose files are under /srv, not /opt
+#     sudo ./install.sh --uninstall              remove the containers, the timer and the script; copies, settings and image stay
+#   Keep this folder: the compose project is started from it, and an update is "git pull && sudo ./install.sh".
+# RU: Ставит или обновляет image-keeper-dockerd на этом хосте (root, Docker Engine с плагином compose):
+#     образ image-keeper-dockerd:<версия>          собирается здесь (тесты идут во время сборки)
+#     compose.yaml                                 запускается как проект "image-keeper-dockerd" (сервис + его прокси)
+#     host/image-keeper-dockerd                    -> /usr/local/sbin/ (загружает пропавшие образы обратно)
+#     deploy/systemd/image-keeper-dockerd-restore.{service,timer} -> /etc/systemd/system/ (при загрузке и каждую минуту)
+#     настройки: /etc/image-keeper-dockerd.env (создаётся, если нет), поверх /etc/container-notify.env, если он есть
+#
+#     sudo ./install.sh                          установить или обновить
+#     sudo COMPOSE_ROOT=/srv ./install.sh        ваши compose-файлы лежат в /srv, а не в /opt
+#     sudo ./install.sh --uninstall              удалить контейнеры, таймер и скрипт; копии, настройки и образ остаются
+#   Не удаляйте эту папку: из неё запускается compose-проект, а обновление - это "git pull && sudo ./install.sh".
 set -Eeuo pipefail
 
 BIN="/usr/local/sbin/image-keeper-dockerd"
-LINK="/usr/sbin/image-keeper-dockerd"       # sudo on RHEL-like systems does not look into /usr/local/sbin
+# EN: sudo on RHEL-like systems does not look into /usr/local/sbin
+# RU: sudo в системах вроде RHEL не ищет в /usr/local/sbin
+LINK="/usr/sbin/image-keeper-dockerd"
 KEEP_DIR="/var/lib/image-keeper-dockerd"
 OWN_ENV="/etc/image-keeper-dockerd.env"
 SHARED_ENV="/etc/container-notify.env"
@@ -25,7 +38,10 @@ UNINSTALL=0
 for arg in "$@"; do
   case "$arg" in
     --uninstall) UNINSTALL=1 ;;
-    -h|--help)   sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)
+      case ${LC_ALL:-${LC_MESSAGES:-${LANG:-}}} in ru*) l=RU ;; *) l=EN ;; esac
+      awk -v l="$l:" 'NR > 1 && !/^#/ {exit} /^# (EN|RU): / {on = $2 == l; sub(/(EN|RU): /, "")} on {sub(/^# ?/, ""); print}' "$0"
+      exit 0 ;;
     *)           echo "unknown option: $arg (see --help)" >&2; exit 2 ;;
   esac
 done
@@ -39,7 +55,9 @@ if (( UNINSTALL )); then
   systemctl disable --now image-keeper-dockerd-restore.timer 2>/dev/null || true
   for u in "${UNITS[@]}"; do rm -f "${UNIT_DIR:?}/$u"; done
   systemctl daemon-reload
-  docker compose -p "$PROJECT" down -v 2>/dev/null || true          # the volume held only the proxy socket
+  # EN: the volume held only the proxy socket
+  # RU: в томе был только сокет прокси
+  docker compose -p "$PROJECT" down -v 2>/dev/null || true
   [[ -L "$LINK" ]] && rm -f "$LINK"
   rm -f "$BIN"
   echo "Removed. The copies are still in $KEEP_DIR, the settings in $OWN_ENV (if any),"
@@ -89,7 +107,7 @@ IK_TAG="$VERSION" HOSTNAME="$(uname -n)" TZ="$HOST_TZ" COMPOSE_ROOT="$COMPOSE_RO
 
 echo "==> the restore timer"
 for u in "${UNITS[@]}"; do install -m 644 "deploy/systemd/$u" "$UNIT_DIR/$u"; done
-if command -v restorecon >/dev/null; then            # only what this script wrote
+if command -v restorecon >/dev/null; then            # only what this script wrote · только то, что записал этот скрипт
   restorecon -F "$BIN" "${UNITS[@]/#/$UNIT_DIR/}" 2>/dev/null || true
   restorecon -RF "$KEEP_DIR" 2>/dev/null || true
 fi

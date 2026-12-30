@@ -1,4 +1,6 @@
-"""The read-only proxy against a fake Docker API on a unix socket."""
+"""EN: The read-only proxy against a fake Docker API on a unix socket.
+RU: Прокси только для чтения с поддельным Docker API на unix-сокете.
+"""
 
 import http.server
 import logging
@@ -16,11 +18,15 @@ from image_keeper.proxy import allowed, serve
 
 logging.getLogger("image-keeper").addHandler(logging.NullHandler())
 
-BIG = b"0123456789abcdef" * (3 * 1024 * 1024 // 16)       # 3 MB, more than one read of the proxy
+# EN: 3 MB, more than one read of the proxy
+# RU: 3 МБ, больше одного чтения прокси
+BIG = b"0123456789abcdef" * (3 * 1024 * 1024 // 16)
 
 
 class FakeUpstream:
-    """The Docker API on a unix socket: remembers every request that got through."""
+    """EN: The Docker API on a unix socket: remembers every request that got through.
+    RU: Docker API на unix-сокете: запоминает каждый запрос, который прошёл.
+    """
 
     def __init__(self, path):
         self.seen = []
@@ -64,7 +70,9 @@ class FakeUpstream:
 
 
 def raw(sock_path, request):
-    """Send bytes as they are, return the status code of the answer."""
+    """EN: Send bytes as they are, return the status code of the answer.
+    RU: Отправить байты как есть, вернуть код ответа.
+    """
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
         s.settimeout(10)
         s.connect(sock_path)
@@ -121,7 +129,7 @@ class TestProxy(unittest.TestCase):
     def test_what_image_keeper_needs_goes_through(self):
         self.assertTrue(self.api.ping())
         self.assertEqual(self.api.images(), {"localhost/web:1": "aa"})
-        self.assertEqual(self.api.container_images(), ["localhost/web:1"])     # an ID is not a name
+        self.assertEqual(self.api.container_images(), ["localhost/web:1"])     # an ID is not a name · ID - это не имя
 
         class Out:
             data = b""
@@ -131,7 +139,8 @@ class TestProxy(unittest.TestCase):
 
         self.assertEqual(self.api.export("localhost/web:1", Out()), len(BIG))
         self.assertEqual(Out.data, BIG)
-        # the request to Docker is built anew: the client's headers are not passed on
+        # EN: the request to Docker is built anew: the client's headers are not passed on
+        # RU: запрос к Docker строится заново: заголовки клиента не передаются
         method, path, headers = self.upstream.seen[-1]
         self.assertEqual((method, path), ("GET", "/images/localhost/web:1/get"))
         self.assertNotIn("Accept", headers)
