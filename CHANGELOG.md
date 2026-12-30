@@ -3,6 +3,7 @@
 ## Unreleased
 
 - README: banner, local badges, a diagram, example messages and terminal pictures (`docs/`, rendered by `tools/render-images.sh`).
+- README: the English and Russian parts match, explanations moved out of the code blocks, long paragraphs split.
 
 ## 1.0.1 — 2026-12-28
 

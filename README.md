@@ -69,9 +69,15 @@ A small service in a container saves the copies (it reads Docker through its own
  image-keeper-dockerd ensure --compose  ExecStartPre= of a compose unit (optional)
 ```
 
-- **Which images.** The service keeps an image if it matches `KEEP_REGEX` (by default `^localhost/`) and something needs it: an `image:` line in a compose file under `COMPOSE_ROOT` (`/opt` by default, three levels deep), a container (running or stopped), or `KEEP_IMAGES`. Every minute it asks Docker for the list of images. Each kept image with a new ID is saved again: `docker save` through the API, `zstd`, then an atomic rename. Copies of images that nothing needs any more are removed. If nothing is found at all, nothing is removed: that more likely means the folder is being rewritten right now.
-- **The proxy** is a second container from the same image. It has no network at all and listens on a unix socket in a volume that only the service mounts. It passes on five `GET` requests: the list of images, the list of containers (`containers/json?all=1`), `save` of one image, `_ping` and `version`. Everything else gets 403 and never reaches Docker: the service can't start, stop, delete or inspect anything.
-- **The host script** `image-keeper-dockerd ensure --all` runs from a systemd timer 30 seconds after boot and then every minute. If every image is there, it does nothing. If one is gone, it unpacks the copy into a folder only root can open, checks that the archive holds exactly that one image under that name, and runs `docker load`. It does not need the service: it works when the containers are down, and it brings back the image of the service itself.
+- **Which images.** The service keeps an image if it matches `KEEP_REGEX` (by default `^localhost/`) and something needs it: an `image:` line in a compose file under `COMPOSE_ROOT` (`/opt` by default, three levels deep), a container (running or stopped), or `KEEP_IMAGES`.
+  - Every minute it asks Docker for the list of images. Each kept image with a new ID is saved again: `docker save` through the API, `zstd`, then an atomic rename.
+  - Copies of images that nothing needs any more are removed. If nothing is found at all, nothing is removed: that more likely means the folder is being rewritten right now.
+- **The proxy** is a second container from the same image.
+  - It has no network at all and listens on a unix socket in a volume that only the service mounts.
+  - It passes on five `GET` requests: the list of images, the list of containers (`containers/json?all=1`), `save` of one image, `_ping` and `version`. Everything else gets 403 and never reaches Docker: the service can't start, stop, delete or inspect anything.
+- **The host script** `image-keeper-dockerd ensure --all` runs from a systemd timer 30 seconds after boot and then every minute.
+  - If every image is there, it does nothing. If one is gone, it unpacks the copy into a folder only root can open, checks that the archive holds exactly that one image under that name, and runs `docker load`.
+  - It does not need the service: it works when the containers are down, and it brings back the image of the service itself.
 - **Before a project starts** (optional): `ensure --compose /opt/myapp` loads the images of one compose project, for `ExecStartPre=` of a unit that runs `docker compose up`. An example unit is in `deploy/systemd/docker-compose@.service`.
 
 <a id="en-messages"></a>
@@ -114,7 +120,11 @@ The service answers on port `9890` of its container. The port is not published: 
 | `image_keeper_alerts_active`, `image_keeper_outbox_messages` | open warnings, messages that wait |
 | `image_keeper_telegram_sent_total`, `image_keeper_telegram_failed_total` | Telegram |
 
-From inside: `docker exec image-keeper-dockerd wget -qO- 127.0.0.1:9890/metrics`.
+To look at the metrics from inside the container:
+
+```sh
+docker exec image-keeper-dockerd wget -qO- 127.0.0.1:9890/metrics
+```
 
 <p align="center"><img src="docs/terminal-service.png" alt="Terminal: the log of the service with saved copies, the report of the once command and the first lines of /metrics" width="90%"><br><sub>The service: its log, <code>once</code> and the beginning of <code>/metrics</code>. Example data.</sub></p>
 
@@ -131,18 +141,25 @@ Both Docker storages work: the classic one and the containerd image store (the d
 <a id="en-install"></a>
 ## 🚀 Install
 
+If your compose files are under `/opt`:
+
 ```sh
 git clone https://github.com/play4cake/image-keeper-dockerd.git
 cd image-keeper-dockerd
-sudo ./install.sh                         # your compose files are under /opt
-sudo COMPOSE_ROOT=/srv ./install.sh       # ... or under /srv
+sudo ./install.sh
+```
+
+If they are in another folder, for example `/srv`, run the last command like this:
+
+```sh
+sudo COMPOSE_ROOT=/srv ./install.sh
 ```
 
 The installer builds the image (the tests run inside the build), starts the two containers as the compose project `image-keeper-dockerd` and waits until they are healthy, installs the host script to `/usr/local/sbin/` and turns on `image-keeper-dockerd-restore.timer`. Your other containers are not touched. The first copies are saved within a minute: `docker logs -f image-keeper-dockerd`.
 
 Keep the folder: the compose project runs from it.
 
-**Ready image.** Each release is also published to the GitHub Container Registry: `ghcr.io/play4cake/image-keeper-dockerd:<version>` (and `:latest`). No login is needed. The installer still builds its own copy from the source; to run the ready image with the same `compose.yaml` instead:
+**Ready image.** Each release is also published to the GitHub Container Registry: `ghcr.io/play4cake/image-keeper-dockerd:<version>` (and `:latest`). No login is needed. The installer still builds its own copy from the source. To run the ready image with the same `compose.yaml` instead:
 
 ```sh
 export IK_IMAGE=ghcr.io/play4cake/image-keeper-dockerd IK_TAG=1.0.1
@@ -152,15 +169,24 @@ sudo -E HOSTNAME=$(uname -n) docker compose -p image-keeper-dockerd up -d --no-b
 
 Then install the host script and the timer as in [Other ways to run it](#en-other).
 
-**Signed image.** Since 1.0.1 every published image carries a signed build provenance attestation (SLSA): it proves that the image was built by this repository's release workflow from the tagged commit. To check it, run `gh attestation verify oci://ghcr.io/play4cake/image-keeper-dockerd:1.0.1 --repo play4cake/image-keeper-dockerd` (GitHub CLI; the image digest is checked against the attestation).
-
-Telegram is optional. If you already use [container-notify](https://github.com/play4cake/container-notify), the bot is taken from `/etc/container-notify.env`. Otherwise:
+**Signed image.** Since 1.0.1 every published image carries a signed build provenance attestation (SLSA): it proves that the image was built by this repository's release workflow from the tagged commit. Check it with GitHub CLI:
 
 ```sh
-sudo nano /etc/image-keeper-dockerd.env      # TG_BOT_TOKEN, TG_CHAT_ID, see image-keeper-dockerd.env.example
-sudo docker compose -p image-keeper-dockerd up -d --force-recreate
+gh attestation verify oci://ghcr.io/play4cake/image-keeper-dockerd:1.0.1 \
+  --repo play4cake/image-keeper-dockerd
+```
+
+The image digest is checked against the attestation.
+
+**Telegram** is optional. If you already use [container-notify](https://github.com/play4cake/container-notify), image-keeper-dockerd takes the bot from `/etc/container-notify.env`. Otherwise put `TG_BOT_TOKEN` and `TG_CHAT_ID` into the settings file, run the installer again from the repository folder and send a test message:
+
+```sh
+sudo nano /etc/image-keeper-dockerd.env
+sudo ./install.sh
 sudo image-keeper-dockerd test
 ```
+
+All lines of the settings file with explanations are in [`image-keeper-dockerd.env.example`](image-keeper-dockerd.env.example).
 
 <a id="en-other"></a>
 ## 🧩 Other ways to run it
@@ -178,8 +204,10 @@ sudo systemctl daemon-reload && sudo systemctl enable --now image-keeper-dockerd
 
 ```sh
 sudo install -m 644 deploy/systemd/docker-compose@.service /etc/systemd/system/
-sudo systemctl daemon-reload && sudo systemctl enable --now docker-compose@myapp   # /opt/myapp/compose.yaml
+sudo systemctl daemon-reload && sudo systemctl enable --now docker-compose@myapp
 ```
+
+The name after `@` is the folder of the project: `docker-compose@myapp` starts `/opt/myapp/compose.yaml`.
 
 **In your own unit**: `ExecStartPre=-/usr/local/sbin/image-keeper-dockerd ensure localhost/web:2.1` (the `-` means a failure never blocks the start). A big image takes time to load: give the unit enough `TimeoutStartSec`.
 
@@ -205,9 +233,9 @@ sudo systemctl daemon-reload && sudo systemctl enable --now docker-compose@myapp
 | `LOCK_WAIT` | `80` | the host script: seconds a run waits while another run loads the same image |
 | `LOG_FILE_KB`, `LOG_FILES` | `1024`, `3` | the log file in `/var/lib/image-keeper-dockerd/logs`: size and old files; `0` = no file |
 
-`COMPOSE_ROOT` is not a setting in this file: it is the folder mounted into the container, given to `install.sh` or `docker compose`.
+`COMPOSE_ROOT` is not a setting in this file: it is the folder mounted into the container, given to `install.sh` or `docker compose`. If yours is not `/opt`, pass it again in every such command.
 
-After a change: `sudo docker compose -p image-keeper-dockerd up -d --force-recreate` (from the repository folder). The host script reads the files at every run.
+After a change, run `sudo ./install.sh` again from the repository folder: it recreates the containers with the same version, time zone and host name. With the ready image, repeat its commands from [Install](#en-install) instead. The host script reads the files at every run.
 
 Write plain `KEY=value` lines: no commands, no `$variables` and no comment after a value (Docker would take it as a part of the value). The host script takes only the keys above and never runs the file.
 
@@ -216,17 +244,41 @@ Not covered: images pinned by digest (`name@sha256:…`, there is no tag to load
 <a id="en-commands"></a>
 ## ⌨️ Commands
 
+On the host:
+
 ```sh
-sudo image-keeper-dockerd status                     # every copy and its image; exit 1 if one is behind
-sudo image-keeper-dockerd ensure --all               # what the timer runs
-sudo image-keeper-dockerd ensure --compose /opt/web  # the images of one compose project
-sudo image-keeper-dockerd ensure localhost/web:2.1   # only these images
-sudo image-keeper-dockerd test                       # a test message to Telegram from the host
-sudo docker exec image-keeper-dockerd python -m image_keeper once        # one pass now, with a short report
-sudo docker exec image-keeper-dockerd python -m image_keeper send-test   # a test message from the container
-docker logs image-keeper-dockerd                     # what the service did
-journalctl -t image-keeper-dockerd                   # what the host script did
+sudo image-keeper-dockerd status
+sudo image-keeper-dockerd ensure --all
+sudo image-keeper-dockerd ensure --compose /opt/web
+sudo image-keeper-dockerd ensure localhost/web:2.1
+sudo image-keeper-dockerd test
 ```
+
+- `status`: every copy and its image; exit code 1 if a copy is older than its image.
+- `ensure --all`: what the timer runs.
+- `ensure --compose /opt/web`: the images of one compose project.
+- `ensure localhost/web:2.1`: only the images you name.
+- `test`: a test message to Telegram from the host.
+
+In the container:
+
+```sh
+sudo docker exec image-keeper-dockerd python -m image_keeper once
+sudo docker exec image-keeper-dockerd python -m image_keeper send-test
+```
+
+- `once`: one pass now, with a short report.
+- `send-test`: a test message from the container.
+
+Logs:
+
+```sh
+docker logs image-keeper-dockerd
+journalctl -t image-keeper-dockerd
+```
+
+- `docker logs`: what the service did.
+- `journalctl -t`: what the host script did.
 
 <p align="center"><img src="docs/terminal-restore.svg" alt="Animated terminal: docker image prune removes an image, status shows it is gone, ensure --all loads it from the copy, status is fine again" width="90%"><br><sub>An image is pruned and loaded back by hand; the timer does the same within a minute. Example data. A still frame: <a href="docs/terminal-restore.png">terminal-restore.png</a>.</sub></p>
 
@@ -236,7 +288,8 @@ journalctl -t image-keeper-dockerd                   # what the host script did
 - The service sees Docker only through its proxy, and only five `GET` requests: the list of images, the list of containers, `save` of one image, `_ping` and `version`. No `POST`, no `DELETE`, no inspect, no exec, no events. The proxy has no network; its socket is in a volume that only the service mounts, read only.
 - Both containers are root inside, but with all capabilities dropped, `no-new-privileges`, a read-only root file system and memory and process limits. SELinux separation is off for both (`label=disable`): the proxy needs the Docker socket, and the service reads the compose folder without relabeling it. The service writes only to `/var/lib/image-keeper-dockerd`; the compose folder is mounted read only.
 - The service can read every compose file under `COMPOSE_ROOT` (and whatever settings they hold), every image and the list of containers, and it can reach the internet for Telegram. If it were taken over, that is what could leak: keep the host and the image up to date.
-- **Loading is done by root on the host, not by the container**: `docker load` can create any image, so the container never gets that right. The copies folder can be written by the service, so the host script does not trust a copy as it is: it unpacks it into a folder only root can open and loads it only if it holds exactly the expected image (and that matches `KEEP_REGEX`), under exactly that name: one `manifest.json`, one image, no extra tags, no links, nothing else.
+- **Loading is done by root on the host, not by the container**: `docker load` can create any image, so the container never gets that right.
+- The copies folder can be written by the service, so the host script does not trust a copy as it is. It unpacks it into a folder only root can open and loads it only if it holds exactly the expected image (and that matches `KEEP_REGEX`), under exactly that name: one `manifest.json`, one image, no extra tags, no links, nothing else.
 - The settings files are read as plain `KEY=value` lines, nothing in them is run; a file not owned by root or writable by others is ignored. The bot token goes to `curl` through stdin and never into a log. Names in messages are HTML-escaped.
 - A copy is the whole image. Keep `/var/lib/image-keeper-dockerd` (`700`, root) out of backups that other people can read.
 
@@ -245,10 +298,22 @@ More in [SECURITY.md](SECURITY.md).
 <a id="en-tests"></a>
 ## 🧪 Tests
 
+The service against a fake Docker API and a fake Bot API:
+
 ```sh
-python3 -m unittest discover -s tests -v   # the service against a fake Docker API and a fake Bot API
-bash tests/hook.sh                         # the host script against a fake docker, no root
-sudo bash tests/real-docker.sh             # the whole thing on a disposable VM with real Docker
+python3 -m unittest discover -s tests -v
+```
+
+The host script against a fake `docker`, no root needed:
+
+```sh
+bash tests/hook.sh
+```
+
+The whole thing with real Docker, only on a disposable VM:
+
+```sh
+sudo bash tests/real-docker.sh
 ```
 
 The same unit tests run inside the image build: if they fail, there is no image. CI also runs ShellCheck, a secrets audit (`tools/audit.sh`), `systemd-analyze verify`, `docker compose config` and the whole chain on real Docker: `install.sh`, a copy saved through the proxy, the image removed and loaded back by the timer and by `ensure --compose`.
@@ -256,9 +321,16 @@ The same unit tests run inside the image build: if they fail, there is no image.
 <a id="en-remove"></a>
 ## 🧹 Update and remove
 
+Update: a new image is built, the containers are recreated only if something changed.
+
 ```sh
-git pull && sudo ./install.sh      # update: a new image, the containers are recreated only if something changed
-sudo ./install.sh --uninstall      # remove the containers, the timer and the host script
+git pull && sudo ./install.sh
+```
+
+Remove the containers, the timer and the host script:
+
+```sh
+sudo ./install.sh --uninstall
 ```
 
 `--uninstall` keeps the copies (`/var/lib/image-keeper-dockerd`), the settings and the image. Delete them by hand if you don't need them.
@@ -313,15 +385,21 @@ image-keeper-dockerd хранит на диске копию каждого та
  image-keeper-dockerd ensure --compose  ExecStartPre= юнита compose-проекта (по желанию)
 ```
 
-- **Какие образы.** Сервис хранит образ, если имя подходит под `KEEP_REGEX` (по умолчанию `^localhost/`) и образ кому-то нужен: строка `image:` в compose-файле внутри `COMPOSE_ROOT` (по умолчанию `/opt`, до трёх уровней вложенности), контейнер (работающий или остановленный) или `KEEP_IMAGES`. Раз в минуту сервис спрашивает у Docker список образов. Каждый нужный образ с новым ID сохраняется заново: `docker save` через API, `zstd`, затем атомарное переименование. Копии образов, которые больше не нужны, удаляются. Если не найдено вообще ничего, ничего и не удаляется: скорее всего, папку прямо сейчас переписывают.
-- **Прокси** — второй контейнер из того же образа. Сети у него нет совсем, он слушает unix-сокет в томе, который подключён только к сервису. Пропускает пять запросов `GET`: список образов, список контейнеров (`containers/json?all=1`), `save` одного образа, `_ping` и `version`. Всё остальное получает 403 и до Docker не доходит: сервис не может ничего запустить, остановить, удалить или посмотреть подробно.
-- **Скрипт на хосте** `image-keeper-dockerd ensure --all` запускается таймером systemd через 30 секунд после загрузки и дальше раз в минуту. Если все образы на месте, ничего не делает. Если какого-то нет, распаковывает копию в папку, куда может зайти только root, проверяет, что в архиве ровно этот образ под этим именем, и делает `docker load`. Сервис ему не нужен: скрипт работает, даже когда контейнеры лежат, и возвращает образ самого сервиса.
-- **Перед запуском проекта** (по желанию): `ensure --compose /opt/myapp` загружает образы одного compose-проекта, для `ExecStartPre=` юнита, который делает `docker compose up`. Пример юнита — `deploy/systemd/docker-compose@.service`.
+- **Какие образы.** Сервис хранит образ, если имя подходит под `KEEP_REGEX` (по умолчанию `^localhost/`) и образ кому-то нужен: строка `image:` в compose-файле внутри `COMPOSE_ROOT` (по умолчанию `/opt`, до трёх уровней вложенности), контейнер (работающий или остановленный) или `KEEP_IMAGES`.
+  - Раз в минуту сервис спрашивает у Docker список образов. Каждый нужный образ с новым ID сохраняется заново: `docker save` через API, `zstd`, затем атомарное переименование.
+  - Копии образов, которые больше не нужны, удаляются. Если не найдено вообще ничего, ничего и не удаляется: скорее всего, папку прямо сейчас переписывают.
+- **Прокси** работает вторым контейнером из того же образа.
+  - Сети у него нет совсем: он слушает unix-сокет в томе, который подключён только к сервису.
+  - Он пропускает пять запросов `GET`: список образов, список контейнеров (`containers/json?all=1`), `save` одного образа, `_ping` и `version`. Всё остальное получает 403 и до Docker не доходит: сервис не может ничего запустить, остановить, удалить или посмотреть подробно.
+- **Скрипт на хосте** `image-keeper-dockerd ensure --all` запускается таймером systemd через 30 секунд после загрузки и дальше раз в минуту.
+  - Если все образы на месте, он ничего не делает. Если какого-то нет, он распаковывает копию в папку, куда может зайти только root, проверяет, что в архиве ровно этот образ под этим именем, и делает `docker load`.
+  - Сервис ему не нужен: скрипт работает, даже когда контейнеры лежат, и возвращает образ самого сервиса.
+- **Перед запуском проекта** (по желанию): `ensure --compose /opt/myapp` загружает образы одного compose-проекта, для `ExecStartPre=` юнита, который делает `docker compose up`. Пример юнита лежит в `deploy/systemd/docker-compose@.service`.
 
 <a id="ru-messages"></a>
 ## 🔔 Сообщения
 
-Только когда что-то не так или починилось. Без настроек Telegram — только в журнал.
+Только когда что-то сломалось или починилось. Без настроек Telegram сервис пишет только в журнал.
 
 | Сообщение | Откуда | Звук |
 |---|---|---|
@@ -358,7 +436,11 @@ image-keeper-dockerd хранит на диске копию каждого та
 | `image_keeper_alerts_active`, `image_keeper_outbox_messages` | открытые предупреждения, ждущие сообщения |
 | `image_keeper_telegram_sent_total`, `image_keeper_telegram_failed_total` | Telegram |
 
-Изнутри: `docker exec image-keeper-dockerd wget -qO- 127.0.0.1:9890/metrics`.
+Посмотреть метрики изнутри контейнера:
+
+```sh
+docker exec image-keeper-dockerd wget -qO- 127.0.0.1:9890/metrics
+```
 
 <p align="center"><img src="docs/terminal-service.png" alt="Терминал: журнал сервиса с сохранёнными копиями, отчёт команды once и первые строки /metrics" width="90%"><br><sub>Сервис: журнал, <code>once</code> и начало <code>/metrics</code>. Данные вымышленные.</sub></p>
 
@@ -375,18 +457,25 @@ image-keeper-dockerd хранит на диске копию каждого та
 <a id="ru-install"></a>
 ## 🚀 Установка
 
+Если compose-файлы лежат в `/opt`:
+
 ```sh
 git clone https://github.com/play4cake/image-keeper-dockerd.git
 cd image-keeper-dockerd
-sudo ./install.sh                         # compose-файлы лежат в /opt
-sudo COMPOSE_ROOT=/srv ./install.sh       # ... или в /srv
+sudo ./install.sh
+```
+
+Если они в другой папке, например в `/srv`, последняя команда такая:
+
+```sh
+sudo COMPOSE_ROOT=/srv ./install.sh
 ```
 
 Установщик собирает образ (при сборке идут тесты), запускает два контейнера как compose-проект `image-keeper-dockerd` и ждёт, пока они станут healthy, ставит скрипт в `/usr/local/sbin/` и включает `image-keeper-dockerd-restore.timer`. Другие контейнеры не трогает. Первые копии появятся в течение минуты: `docker logs -f image-keeper-dockerd`.
 
 Папку не удаляйте: compose-проект запущен из неё.
 
-**Готовый образ.** Каждый релиз публикуется и в GitHub Container Registry: `ghcr.io/play4cake/image-keeper-dockerd:<версия>` (и `:latest`). Входить в реестр не нужно. Установщик по-прежнему собирает образ сам из исходников; запустить готовый образ тем же `compose.yaml`:
+**Готовый образ.** Каждый релиз публикуется и в GitHub Container Registry: `ghcr.io/play4cake/image-keeper-dockerd:<версия>` (и `:latest`). Входить в реестр не нужно. Установщик по-прежнему собирает образ сам из исходников. Чтобы вместо этого запустить готовый образ с тем же `compose.yaml`:
 
 ```sh
 export IK_IMAGE=ghcr.io/play4cake/image-keeper-dockerd IK_TAG=1.0.1
@@ -396,15 +485,24 @@ sudo -E HOSTNAME=$(uname -n) docker compose -p image-keeper-dockerd up -d --no-b
 
 Затем поставьте скрипт на хосте и таймер, как в разделе [Другие способы запуска](#ru-other).
 
-**Подпись образа.** Начиная с 1.0.1 у каждого опубликованного образа есть подписанная аттестация происхождения сборки (SLSA): она подтверждает, что образ собран процессом релиза этого репозитория из коммита с тегом. Проверка: `gh attestation verify oci://ghcr.io/play4cake/image-keeper-dockerd:1.0.1 --repo play4cake/image-keeper-dockerd` (GitHub CLI; дайджест образа сверяется с аттестацией).
-
-Telegram не обязателен. Если уже стоит [container-notify](https://github.com/play4cake/container-notify), бот берётся из `/etc/container-notify.env`. Иначе:
+**Подпись образа.** Начиная с 1.0.1 у каждого опубликованного образа есть подписанная аттестация происхождения сборки (SLSA): она подтверждает, что образ собран процессом релиза этого репозитория из коммита с тегом. Проверка через GitHub CLI:
 
 ```sh
-sudo nano /etc/image-keeper-dockerd.env      # TG_BOT_TOKEN, TG_CHAT_ID, см. image-keeper-dockerd.env.example
-sudo docker compose -p image-keeper-dockerd up -d --force-recreate
+gh attestation verify oci://ghcr.io/play4cake/image-keeper-dockerd:1.0.1 \
+  --repo play4cake/image-keeper-dockerd
+```
+
+Дайджест образа сверяется с аттестацией.
+
+**Telegram** не обязателен. Если у вас уже стоит [container-notify](https://github.com/play4cake/container-notify), image-keeper-dockerd возьмёт бота из `/etc/container-notify.env`. Иначе впишите `TG_BOT_TOKEN` и `TG_CHAT_ID` в файл настроек, ещё раз запустите установку из папки репозитория и отправьте тестовое сообщение:
+
+```sh
+sudo nano /etc/image-keeper-dockerd.env
+sudo ./install.sh
 sudo image-keeper-dockerd test
 ```
+
+Все строки файла настроек с пояснениями есть в [`image-keeper-dockerd.env.example`](image-keeper-dockerd.env.example).
 
 <a id="ru-other"></a>
 ## 🧩 Другие способы запуска
@@ -422,8 +520,10 @@ sudo systemctl daemon-reload && sudo systemctl enable --now image-keeper-dockerd
 
 ```sh
 sudo install -m 644 deploy/systemd/docker-compose@.service /etc/systemd/system/
-sudo systemctl daemon-reload && sudo systemctl enable --now docker-compose@myapp   # /opt/myapp/compose.yaml
+sudo systemctl daemon-reload && sudo systemctl enable --now docker-compose@myapp
 ```
+
+Имя после `@` означает папку проекта: `docker-compose@myapp` запускает `/opt/myapp/compose.yaml`.
 
 **В своём юните**: `ExecStartPre=-/usr/local/sbin/image-keeper-dockerd ensure localhost/web:2.1` (`-` значит, что сбой никогда не помешает запуску). Большой образ грузится долго: дайте юниту достаточный `TimeoutStartSec`.
 
@@ -442,16 +542,16 @@ sudo systemctl daemon-reload && sudo systemctl enable --now docker-compose@myapp
 | `KEEP_IMAGES` | — | образы, которые хранить, даже если их не называет ни compose-файл, ни контейнер; через запятую |
 | `POLL_SECONDS` | `60` | как часто сервис смотрит список образов |
 | `ZSTD_LEVEL` | `3` | 1 быстро и крупнее … 19 медленно и мельче |
-| `MIN_FREE_MB` | `1024` | меньше свободного места — новых копий нет, одно предупреждение; `0` — не проверять |
-| `ALERT_REPEAT_HOURS` | `24` | повтор неисправленного предупреждения; `0` — никогда |
+| `MIN_FREE_MB` | `1024` | если места меньше, новых копий нет, одно предупреждение; `0` = не проверять |
+| `ALERT_REPEAT_HOURS` | `24` | повтор неисправленного предупреждения; `0` = никогда |
 | `API_ALERT_MINUTES` | `10` | предупредить, если Docker API молчит столько минут |
 | `SAVE_TIMEOUT` | `1800` | секунд на одну копию |
 | `LOCK_WAIT` | `80` | скрипт: сколько секунд ждать, пока другой запуск грузит тот же образ |
-| `LOG_FILE_KB`, `LOG_FILES` | `1024`, `3` | файл журнала в `/var/lib/image-keeper-dockerd/logs`: размер и число старых; `0` — без файла |
+| `LOG_FILE_KB`, `LOG_FILES` | `1024`, `3` | файл журнала в `/var/lib/image-keeper-dockerd/logs`: размер и число старых; `0` = без файла |
 
-`COMPOSE_ROOT` в этом файле не задаётся: это папка, которая монтируется в контейнер, её передают `install.sh` или `docker compose`.
+`COMPOSE_ROOT` в этом файле не задаётся: это папка, которая монтируется в контейнер, её передают в `install.sh` или `docker compose`. Если у вас не `/opt`, указывайте её в каждой такой команде.
 
-После изменения: `sudo docker compose -p image-keeper-dockerd up -d --force-recreate` (из папки репозитория). Скрипт на хосте читает файлы при каждом запуске.
+После изменения ещё раз запустите `sudo ./install.sh` из папки репозитория: он пересоздаст контейнеры с той же версией, часовым поясом и именем хоста. С готовым образом вместо этого повторите его команды из раздела [«Установка»](#ru-install). Скрипт на хосте читает файлы при каждом запуске.
 
 Пишите простые строки `KEY=value`: без команд, без `$переменных` и без комментария после значения (Docker сочтёт его частью значения). Скрипт берёт только ключи из таблицы и никогда не выполняет файл.
 
@@ -460,17 +560,41 @@ sudo systemctl daemon-reload && sudo systemctl enable --now docker-compose@myapp
 <a id="ru-commands"></a>
 ## ⌨️ Команды
 
+На хосте:
+
 ```sh
-sudo image-keeper-dockerd status                     # все копии и их образы; код 1, если какая-то отстала
-sudo image-keeper-dockerd ensure --all               # то, что запускает таймер
-sudo image-keeper-dockerd ensure --compose /opt/web  # образы одного compose-проекта
-sudo image-keeper-dockerd ensure localhost/web:2.1   # только эти образы
-sudo image-keeper-dockerd test                       # тестовое сообщение в Telegram с хоста
-sudo docker exec image-keeper-dockerd python -m image_keeper once        # один проход сейчас, с коротким отчётом
-sudo docker exec image-keeper-dockerd python -m image_keeper send-test   # тестовое сообщение из контейнера
-docker logs image-keeper-dockerd                     # что делал сервис
-journalctl -t image-keeper-dockerd                   # что делал скрипт на хосте
+sudo image-keeper-dockerd status
+sudo image-keeper-dockerd ensure --all
+sudo image-keeper-dockerd ensure --compose /opt/web
+sudo image-keeper-dockerd ensure localhost/web:2.1
+sudo image-keeper-dockerd test
 ```
+
+- `status`: все копии и их образы; код выхода 1, если какая-то копия старше своего образа.
+- `ensure --all`: то, что запускает таймер.
+- `ensure --compose /opt/web`: образы одного compose-проекта.
+- `ensure localhost/web:2.1`: только названные образы.
+- `test`: тестовое сообщение в Telegram с хоста.
+
+В контейнере:
+
+```sh
+sudo docker exec image-keeper-dockerd python -m image_keeper once
+sudo docker exec image-keeper-dockerd python -m image_keeper send-test
+```
+
+- `once`: один проход сейчас, с короткой сводкой.
+- `send-test`: тестовое сообщение из контейнера.
+
+Журналы:
+
+```sh
+docker logs image-keeper-dockerd
+journalctl -t image-keeper-dockerd
+```
+
+- `docker logs`: что делал сервис.
+- `journalctl -t`: что делал скрипт на хосте.
 
 <p align="center"><img src="docs/terminal-restore.svg" alt="Анимированный терминал: docker image prune удаляет образ, status показывает, что его нет, ensure --all загружает его из копии, status снова в порядке" width="90%"><br><sub>Образ удалён и возвращён вручную; таймер сделает то же в течение минуты. Данные вымышленные. Статичный кадр: <a href="docs/terminal-restore.png">terminal-restore.png</a>.</sub></p>
 
@@ -480,29 +604,49 @@ journalctl -t image-keeper-dockerd                   # что делал скр�
 - Сервис видит Docker только через свой прокси, и только пять запросов `GET`: список образов, список контейнеров, `save` одного образа, `_ping` и `version`. Ни `POST`, ни `DELETE`, ни inspect, ни exec, ни событий. У прокси нет сети; его сокет лежит в томе, который подключён только к сервису и только для чтения.
 - Оба контейнера внутри от root, но без всех capabilities, с `no-new-privileges`, корневой системой только для чтения и лимитами памяти и процессов. Разделение SELinux выключено для обоих (`label=disable`): прокси нужен сокет Docker, а сервис читает папку compose без перемаркировки. Сервис пишет только в `/var/lib/image-keeper-dockerd`; папка compose подключена только для чтения.
 - Сервис может прочитать все compose-файлы в `COMPOSE_ROOT` (и настройки, которые в них лежат), все образы и список контейнеров, и у него есть выход в интернет для Telegram. Если его захватят, утечь может именно это: обновляйте хост и образ.
-- **Загрузку делает root на хосте, а не контейнер**: `docker load` может создать любой образ, поэтому контейнер такого права не получает. В папку копий сервис писать может, поэтому скрипт не доверяет копии как есть: распаковывает её в папку, куда может зайти только root, и загружает, только если там ровно ожидаемый образ (подходящий под `KEEP_REGEX`) ровно под этим именем: один `manifest.json`, один образ, без лишних тегов, ссылок и других файлов.
+- **Загрузку делает root на хосте, а не контейнер**: `docker load` может создать любой образ, поэтому контейнер такого права не получает.
+- В папку копий сервис писать может, поэтому скрипт не доверяет копии как есть. Он распаковывает её в папку, куда может зайти только root, и загружает, только если там ровно ожидаемый образ (подходящий под `KEEP_REGEX`) ровно под этим именем: один `manifest.json`, один образ, без лишних тегов, ссылок и других файлов.
 - Файлы настроек читаются как простые строки `KEY=value`, ничего из них не выполняется; файл, который принадлежит не root или доступен на запись другим, пропускается. Токен бота уходит в `curl` через stdin и никогда не попадает в журнал. Имена в сообщениях экранируются для HTML.
-- Копия — это весь образ. Не кладите `/var/lib/image-keeper-dockerd` (`700`, root) в бэкапы, которые читают другие люди.
+- Копия содержит весь образ целиком. Не кладите `/var/lib/image-keeper-dockerd` (`700`, root) в бэкапы, которые читают другие люди.
 
-Подробнее — в [SECURITY.md](SECURITY.md).
+Подробнее в [SECURITY.md](SECURITY.md).
 
 <a id="ru-tests"></a>
 ## 🧪 Тесты
 
+Сервис против поддельного Docker API и поддельного Bot API:
+
 ```sh
-python3 -m unittest discover -s tests -v   # сервис против поддельного Docker API и поддельного Bot API
-bash tests/hook.sh                         # скрипт на хосте против поддельного docker, без root
-sudo bash tests/real-docker.sh             # всё целиком на одноразовой ВМ с настоящим Docker
+python3 -m unittest discover -s tests -v
 ```
 
-Те же юнит-тесты идут при сборке образа: упали — образа нет. В CI ещё ShellCheck, проверка на секреты (`tools/audit.sh`), `systemd-analyze verify`, `docker compose config` и вся цепочка на настоящем Docker: `install.sh`, копия через прокси, образ удаляется и возвращается таймером и через `ensure --compose`.
+Скрипт на хосте против поддельного `docker`, root не нужен:
+
+```sh
+bash tests/hook.sh
+```
+
+Всё целиком с настоящим Docker, только на одноразовой ВМ:
+
+```sh
+sudo bash tests/real-docker.sh
+```
+
+Те же юнит-тесты идут при сборке образа: если они не прошли, образа не будет. В CI ещё ShellCheck, проверка на секреты (`tools/audit.sh`), `systemd-analyze verify`, `docker compose config` и вся цепочка на настоящем Docker: `install.sh`, копия через прокси, образ удаляется и возвращается таймером и через `ensure --compose`.
 
 <a id="ru-remove"></a>
 ## 🧹 Обновить и удалить
 
+Обновить: собирается новый образ, контейнеры пересоздаются, только если что-то изменилось.
+
 ```sh
-git pull && sudo ./install.sh      # обновить: новый образ, контейнеры пересоздаются, только если что-то изменилось
-sudo ./install.sh --uninstall      # удалить контейнеры, таймер и скрипт на хосте
+git pull && sudo ./install.sh
+```
+
+Удалить контейнеры, таймер и скрипт на хосте:
+
+```sh
+sudo ./install.sh --uninstall
 ```
 
 `--uninstall` оставляет копии (`/var/lib/image-keeper-dockerd`), настройки и образ. Если не нужны, удалите руками.
